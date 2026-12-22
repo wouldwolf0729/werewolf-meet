@@ -61,6 +61,14 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #videoWrap{flex:1;position:relative;background:#000;min-width:0;min-height:0;display:flex;flex-direction:column}
 #videoStage{flex:1;position:relative;min-height:0;overflow:hidden}
 #videoGrid{position:absolute;inset:0;display:grid;gap:8px;padding:8px}
+/* fullscreen button overlaid top-right of the video area (semi-transparent,
+   clear of the top-left seat badge and bottom-left nickname) */
+#stageFullBtn{position:absolute;top:10px;right:10px;z-index:30;display:flex;align-items:center;gap:6px;
+  background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;
+  padding:8px 14px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(2px)}
+#stageFullBtn:active{background:rgba(0,0,0,.8)}
+#videoWrap:fullscreen{background:#000}
+#videoWrap:-webkit-full-screen{background:#000}
 .vtile{position:relative;background:#1c2739;border-radius:14px;overflow:hidden;min-width:0;min-height:0;
   border:3px solid transparent;container-type:inline-size}
 /* desktop / phone-landscape tiles are long 16:9; phone portrait keeps the
@@ -381,6 +389,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   <div id="main">
     <div id="videoWrap">
       <div id="videoStage"><div id="videoGrid"></div></div>
+      <button type="button" id="stageFullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
       <div id="chatPanel" class="hidden">
         <div class="chat-head"><span>💬 聊天</span><button type="button" class="small ghost" id="chatClose">關閉</button></div>
         <div id="chatMsgs"></div>
@@ -1461,11 +1470,31 @@ $("handBtn").onclick=()=>{
   syncLocalTile();
   toast(localHand?"你舉手了 ✋":"你放下手了");
 };
-$("fullBtn").onclick=()=>{
+function fsElement(){return document.fullscreenElement||document.webkitFullscreenElement||null;}
+function syncFullBtns(){
+  const on=!!fsElement(),label=on?"退出全螢幕":"全螢幕";
+  [$("fullBtn"),$("stageFullBtn")].forEach(b=>{
+    if(!b)return;
+    const sp=b.querySelector("span");if(sp)sp.textContent=label;
+    b.title=label;b.setAttribute("aria-label",label);
+  });
+}
+function toggleFullscreen(){
   const wrap=$("videoWrap");
-  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
-  else if(wrap.requestFullscreen)wrap.requestFullscreen().catch(()=>toast("這個瀏覽器不支援全螢幕"));
-};
+  if(fsElement()){
+    const exit=document.exitFullscreen||document.webkitExitFullscreen;
+    if(exit)Promise.resolve(exit.call(document)).catch(()=>{});
+  }else{
+    const req=wrap.requestFullscreen||wrap.webkitRequestFullscreen;
+    if(req)Promise.resolve(req.call(wrap)).catch(()=>toast("這個瀏覽器不支援全螢幕"));
+    else toast("這個瀏覽器不支援全螢幕");
+  }
+}
+$("fullBtn").onclick=toggleFullscreen;
+$("stageFullBtn").onclick=toggleFullscreen;
+document.addEventListener("fullscreenchange",()=>{syncFullBtns();setTimeout(()=>{if(me)renderVideo();},60);});
+document.addEventListener("webkitfullscreenchange",()=>{syncFullBtns();setTimeout(()=>{if(me)renderVideo();},60);});
+syncFullBtns();
 $("leaveVideoBtn").onclick=()=>leaveRoom();
 $("qualitySel").value=String(videoQuality);
 $("qualitySel").onchange=async e=>{
