@@ -694,6 +694,7 @@ function saveLastRoom(){
 }
 function clearLastRoom(){
   try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}
+  try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
   const w=$("resumeHostWrap");if(w)w.classList.add("hidden");
 }
 let suppressSaveLast=false,returningToLast=false,returnTimer=null,probePeer=null;
@@ -723,10 +724,6 @@ $("mode10").onclick=()=>setCreateMode(10);
 $("mode12").onclick=()=>setCreateMode(12);
 fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,false,true,1);
 (function initFromUrl(){
-  /* Refresh always lands on the home page (nickname + create/join +
-     room-code input); never auto-rejoin the previous room. The
-     「回到剛剛的房間／繼續主持」button below is the only way back. */
-  $("home").classList.remove("hidden");$("room").classList.add("hidden");
   const q=new URLSearchParams(location.search);
   const room=(q.get("room")||"").toUpperCase().trim();
   const mode=parseInt(q.get("mode"),10);
@@ -758,6 +755,34 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     enterRoom();startHostPeer();saveHostRoom();
     toast("已用同房間碼回到主持人位置，朋友重新整理或重送加入後座位會補齊");
   };
+  const returnAsGuest=()=>{
+    if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}
+    returningToLast=true;
+    localStorage.setItem("werewolf-meet-name",last.name);
+    me={role:"guest",name:last.name,seat:last.seat,code:last.code,
+      mode:(last.mode===10||last.mode===12)?last.mode:12};
+    state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
+    if(last.seat===0)state.hosts.push({name:last.name,online:true,hand:false,main:false});
+    else state.seats[last.seat]={name:last.name,alive:true,host:false,online:true};
+    guestGotState=false;
+    enterRoom();
+    startGuestPeer(true);
+  };
+  /* Refresh while in a room: automatically return to the same room
+     and seat (host resumes hosting), no need to re-enter the code.
+     The session marker is set on entering a room and cleared on
+     leaving, so a fresh visit / new tab / after leaving stays on the
+     home page with the 「回到剛剛的房間」button. Opening an invite
+     link for a different room also stays on the home page. If the
+     seat was taken or the room ended, the existing reject/timeout
+     handling clears the record and returns home with a message. */
+  let inRoomCode=null;
+  try{inRoomCode=sessionStorage.getItem("werewolf-meet-in-room");}catch(e){}
+  if(last&&inRoomCode===last.code&&(!room||room===last.code)){
+    if(last.role==="host"&&hr&&hr.code===last.code)resumeAsHost();
+    else returnAsGuest();
+    return;
+  }
   if(last&&last.role==="host"&&hr&&hr.code===last.code){
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
@@ -766,19 +791,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="回到剛剛的房間 "+last.code+"・"+
       (last.seat===0?"主持位":last.seat+"號")+"｜"+last.name;
-    $("resumeHostBtn").onclick=()=>{
-      if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}
-      returningToLast=true;
-      localStorage.setItem("werewolf-meet-name",last.name);
-      me={role:"guest",name:last.name,seat:last.seat,code:last.code,
-        mode:(last.mode===10||last.mode===12)?last.mode:12};
-      state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
-      if(last.seat===0)state.hosts.push({name:last.name,online:true,hand:false,main:false});
-      else state.seats[last.seat]={name:last.name,alive:true,host:false,online:true};
-      guestGotState=false;
-      enterRoom();
-      startGuestPeer(true);
-    };
+    $("resumeHostBtn").onclick=returnAsGuest;
   }else if(hr){
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
@@ -835,9 +848,10 @@ $("joinBtn").onclick=()=>{
 function enterRoom(){
   if(me.role==="host"&&state)registerDevice(me.seat,me.name,deviceId,null,true);
   saveLastRoom();
+  /* Session marker: refresh in this tab auto-returns to this room. */
+  try{sessionStorage.setItem("werewolf-meet-in-room",me.code);}catch(e){}
   /* Push a history entry so the browser Back button returns to the
-     home page (room-code input) instead of leaving the site. Refresh
-     reloads the home page and never auto-rejoins (see initFromUrl). */
+     home page instead of leaving the site. */
   try{if(!(history.state&&history.state.wmRoom))history.pushState({wmRoom:1},"",location.href);}catch(e){}
   $("home").classList.add("hidden");$("room").classList.remove("hidden");
   $("roomCodeText").textContent=me.code;
@@ -859,6 +873,7 @@ function setSync(kind,text){
   $("syncText").textContent=text;
 }
 function leaveRoom(){
+  try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
   if(!suppressSaveLast)saveLastRoom(); // home shows 回到剛剛的房間
   suppressSaveLast=false;returningToLast=false;clearTimeout(returnTimer);
   try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId});}catch(e){}
@@ -2246,17 +2261,12 @@ document.addEventListener("visibilitychange",()=>{
   }
   recoverOnForeground();
 });
-window.addEventListener("pageshow",e=>{
-  if(!me)return;
-  /* Page restored from the browser's back/forward cache (some in-app
-     browsers restore the room screen on refresh/back instead of
-     reloading): go to the home page, do not stay in the room. The
-     「回到剛剛的房間」button on the home page brings the user back. */
-  if(e.persisted){saveLastRoom();location.replace(location.pathname+location.search);return;}
-  recoverOnForeground();
-});
+window.addEventListener("pageshow",()=>{if(me)recoverOnForeground();});
 window.addEventListener("popstate",()=>{
   if(!me)return;
+  /* Browser Back leaves to the home page; clear the refresh marker
+     first so the home page does not auto-rejoin. */
+  try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
   saveLastRoom();
   location.replace(location.pathname+location.search);
 });
