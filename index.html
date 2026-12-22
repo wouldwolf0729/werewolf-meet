@@ -742,8 +742,11 @@ try{const q=+localStorage.getItem("werewolf-meet-quality");
 let localCamOff=false; // soft mute: keep the track, just disable it (no re-ask)
 function videoConstraints(){
   const h=videoQuality,w=Math.round(h*16/9);
-  return {video:{width:{ideal:w},height:{ideal:h},frameRate:{ideal:30,max:30},
-    facingMode:"user"}};
+  // landscape capture on every device (width>height, 4:3 to match the
+  // tiles): phones held portrait get the same wide framing as desktop
+  // instead of a tall face-only crop; ideal only, never exact
+  return {video:{width:{ideal:w},height:{ideal:h},aspectRatio:{ideal:4/3},
+    frameRate:{ideal:30,max:30},facingMode:"user"}};
 }
 function sourceNameOf(p){
   try{const n=p.videoTrack&&p.videoTrack.getSourceName&&p.videoTrack.getSourceName();
