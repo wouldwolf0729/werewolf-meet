@@ -531,6 +531,11 @@ function normalizeState(st){
       st.hosts.unshift({name:st.seats[0].name,online:st.seats[0].online!==false,hand:!!st.seats[0].hand,main:true});
     delete st.seats[0];
   }
+  // at most ONE host seat per room (main host wins over a guest host seat)
+  if(st.hosts.length>1){
+    st.hosts.sort((a,b)=>(b.main?1:0)-(a.main?1:0));
+    st.hosts=st.hosts.slice(0,1);
+  }
   return st;
 }
 function mediaKey(seat,name){return seat+":"+name;}
@@ -646,7 +651,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
      seat is still free, WITHOUT joining or taking the seat. Only a
      positive "occupied" answer hides the banner; probe failure (common
      across networks) leaves it, and the click-time check decides. */
-  if(last&&last.role!=="host"&&last.seat>=1&&window.Peer){
+  if(last&&last.role!=="host"&&last.seat>=0&&window.Peer){
     try{
       probePeer=new Peer(undefined,{pingInterval:3000});
       const killProbe=()=>{if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}};
@@ -862,7 +867,10 @@ function mergedHosts(){ // every 主持位 person: main host + co-hosts who join
   });
   if(me&&me.seat===0)add({name:me.name,online:true,hand:localHand,main:isMainHost()},false);
   out.sort((a,b)=>(b.main?1:0)-(a.main?1:0));
-  return out;
+  // single host seat: a second seat-0 video tile never becomes a host tile
+  const registered=(state&&state.hosts&&state.hosts[0])?state.hosts[0].name:null;
+  if(registered)return out.filter(h=>h.name===registered).slice(0,1);
+  return out.slice(0,1);
 }
 function ensureStateSeat(n){
   if(!state.seats[n]){
@@ -872,7 +880,16 @@ function ensureStateSeat(n){
   return state.seats[n];
 }
 function tileList(){
-  const tiles=[...participants.values()];
+  let tiles=[...participants.values()];
+  // single host seat: hide extra seat-0 camera tiles (e.g. rejected joiner)
+  const regHost=(state&&state.hosts&&state.hosts[0])?state.hosts[0].name:null;
+  let hostTileSeen=false;
+  tiles=tiles.filter(t=>{
+    if(t.kind!=="camera"||t.seat!==0)return true;
+    if(regHost&&t.name!==regHost)return false;
+    if(hostTileSeen)return false;
+    hostTileSeen=true;return true;
+  });
   // fixed positions: every player seat always has a tile (empty slot if nobody there),
   // so joining/leaving never moves or reorders the other tiles
   const mode=(state&&state.mode)||(me&&me.mode)||12;
@@ -880,11 +897,16 @@ function tileList(){
   const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat!==null&&t.seat!==undefined).map(t=>t.seat));
   const hosts=mergedHosts();
   const presentHostNames=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat===0).map(t=>t.name));
-  hosts.forEach(h=>{
-    if(presentHostNames.has(h.name))return;
-    tiles.push({id:"host-"+h.name,kind:"camera",seat:0,name:h.name,placeholder:true,main:!!h.main,
-      hand:!!h.hand,audioMuted:true,videoMuted:true,el:placeholderEls.get("host-"+h.name)||null});
-  });
+  if(hosts.length){
+    const h=hosts[0];
+    if(!presentHostNames.has(h.name))
+      tiles.push({id:"host-"+h.name,kind:"camera",seat:0,name:h.name,placeholder:true,main:!!h.main,
+        hand:!!h.hand,audioMuted:true,videoMuted:true,el:placeholderEls.get("host-"+h.name)||null});
+  }else if(!presentHostNames.size){
+    // host seat empty: placeholder keeps the fixed host position
+    tiles.push({id:"host-empty",kind:"camera",seat:0,name:"空位",placeholder:true,empty:true,
+      hand:false,audioMuted:true,videoMuted:true,el:placeholderEls.get("host-empty")||null});
+  }
   for(let n=1;n<=mode;n++){
     if(presentSeats.has(n))continue;
     const occ=seats[n];
@@ -937,59 +959,84 @@ function layoutGrid(tiles,shareTile){
   const keepScroll=stage.scrollTop;
   const W=stage.clientWidth||800,H=stage.clientHeight||600;
   const normal=tiles.filter(t=>t!==shareTile);
-  const hostTiles=normal.filter(t=>t.seat===0&&t.kind==="camera");
+  const hostTiles=normal.filter(t=>t.seat===0&&t.kind==="camera").slice(0,1);
   const players=normal.filter(t=>!(t.seat===0&&t.kind==="camera"));
-  // desktop/tablet landscape: players fixed 4 across; phone portrait 2; phone landscape 4
   const phonePortrait=(W<=700&&H>=W);
-  const cols=phonePortrait?2:4; // fixed: host = 1/4 row desktop, 1/2 phone
-  const sub=cols*2; // sub-columns so host row / short last row can be centered
-  const playerRows=Math.max(players.length?1:0,Math.ceil(players.length/cols));
-  const hostRows=Math.ceil(hostTiles.length/cols);
   const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
-  const normalRows=hostRows+playerRows;
-  // phone portrait: settled 4:3 tiles, 2 across, width-driven, scroll down.
-  // desktop / phone landscape: long 16:9 tiles, 4 across (host row same
-  // ratio, centered); desktop shrinks tile width if needed so all rows
-  // fit the height at exactly 16:9.
   const ratioW=phonePortrait?4:16, ratioH=phonePortrait?3:9;
-  let tileW=(W-pad-(cols-1)*gap)/cols;
   const scrollLayout=phonePortrait||(W>700&&H<520);
-  if(!scrollLayout){
-    const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
-    const availH=H-pad-shareH-Math.max(0,normalRows-1)*gap;
-    tileW=Math.min(tileW,(availH/Math.max(1,normalRows))*ratioW/ratioH);
+  let cols,playerRows,hostRows,tileW;
+  if(phonePortrait){
+    // phone portrait unchanged: host alone on top row, players 2 across
+    cols=2;
+    playerRows=Math.max(players.length?1:0,Math.ceil(players.length/cols));
+    hostRows=hostTiles.length?1:0;
+    tileW=(W-pad-(cols-1)*gap)/cols;
+  }else{
+    // desktop / phone landscape: host tile in the LEFT column area
+    // (vertically centered), players in the right area 4 across as before
+    // (10p: 4+4+2 last row centered; 12p: 4+4+4)
+    cols=4;
+    playerRows=Math.max(1,Math.ceil(players.length/cols));
+    hostRows=0;
+    tileW=(W-pad-cols*gap)/(cols+1); // host column + 4 player columns
+    if(!scrollLayout){
+      const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
+      const availH=H-pad-shareH-Math.max(0,playerRows-1)*gap;
+      tileW=Math.min(tileW,(availH/playerRows)*ratioW/ratioH);
+    }
   }
+  const normalRows=hostRows+playerRows;
   tileW=Math.max(56,tileW);
   const rowH=tileW*ratioH/ratioW;
   const rowDefs=[];
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
-  for(let i=0;i<hostRows;i++)rowDefs.push(rowH+"px");
-  for(let i=0;i<playerRows;i++)rowDefs.push(rowH+"px");
+  for(let i=0;i<normalRows;i++)rowDefs.push(rowH+"px");
   if(!rowDefs.length)rowDefs.push(rowH+"px");
+  const totalCols=phonePortrait?cols:cols+1;
+  const sub=totalCols*2; // sub-columns so short rows can be centered
   grid.style.alignContent=scrollLayout?"start":"center";
   grid.style.justifyContent="center";
   grid.style.gridTemplateColumns="repeat("+sub+","+((tileW-gap)/2)+"px)";
   grid.style.gridTemplateRows=rowDefs.join(" ");
   let row=1;
   if(shareTile&&shareTile.el){shareTile.el.style.gridColumn="1 / -1";shareTile.el.style.gridRow=row++;}
-  // host seats side by side on the top row, centered as a group
-  const hostRem=hostTiles.length%cols;
-  hostTiles.forEach((t,i)=>{
-    if(!t.el)return;
-    let startCol=(i%cols)*2+1;
-    if(hostRem&&i>=hostTiles.length-hostRem)startCol+=(cols-hostRem);
-    t.el.style.gridColumn=startCol+" / span 2";
-    t.el.style.gridRow=row+Math.floor(i/cols);
-  });
-  row+=hostRows;
-  const rem=players.length%cols;
-  players.forEach((t,i)=>{
-    if(!t.el)return;
-    let startCol=(i%cols)*2+1;
-    if(rem&&i>=players.length-rem)startCol+=(cols-rem); // center last row
-    t.el.style.gridColumn=startCol+" / span 2";
-    t.el.style.gridRow=row+Math.floor(i/cols);
-  });
+  if(phonePortrait){
+    hostTiles.forEach(t=>{
+      if(!t.el)return;
+      t.el.style.height="";t.el.style.alignSelf="";
+      t.el.style.gridColumn=(cols-1)+" / span 2"; // centered top row
+      t.el.style.gridRow=row;
+    });
+    row+=hostRows;
+    const rem=players.length%cols;
+    players.forEach((t,i)=>{
+      if(!t.el)return;
+      t.el.style.height="";t.el.style.alignSelf="";
+      let startCol=(i%cols)*2+1;
+      if(rem&&i>=players.length-rem)startCol+=(cols-rem);
+      t.el.style.gridColumn=startCol+" / span 2";
+      t.el.style.gridRow=row+Math.floor(i/cols);
+    });
+  }else{
+    // host: left column, vertically centered beside the player rows
+    hostTiles.forEach(t=>{
+      if(!t.el)return;
+      t.el.style.gridColumn="1 / span 2";
+      t.el.style.gridRow=row+" / span "+playerRows;
+      t.el.style.height=rowH+"px";
+      t.el.style.alignSelf="center";
+    });
+    const rem=players.length%cols;
+    players.forEach((t,i)=>{
+      if(!t.el)return;
+      t.el.style.height="";t.el.style.alignSelf="";
+      let startCol=((i%cols)+1)*2+1; // +1 tile: right of host column
+      if(rem&&i>=players.length-rem)startCol+=(cols-rem); // center last row in right area
+      t.el.style.gridColumn=startCol+" / span 2";
+      t.el.style.gridRow=row+Math.floor(i/cols);
+    });
+  }
   if(stage.scrollTop!==keepScroll)stage.scrollTop=keepScroll;
   return cols;
 }
@@ -1541,6 +1588,7 @@ function inferSeatFromVideo(id){
   normalizeState(state);
   if(p.seat===0){
     let h=state.hosts.find(x=>x.name===p.name);
+    if(!h&&state.hosts.length)return; // host seat already taken
     if(!h){state.hosts.push({name:p.name,online:true,hand:!!p.hand,main:false});hostChanged();}
     else if(h.online===false){h.online=true;hostChanged();}
     return;
@@ -1640,7 +1688,9 @@ function hostOnData(conn,data,via){
   if(data.type==="probe"){
     const seat=+data.seat,name=String(data.name||"");
     const occ=seat>=1?state.seats[seat]:null;
-    const occupied=!!(occ&&occ.online&&occ.name!==name);
+    const occupied=seat===0
+      ? !!(state.hosts[0]&&state.hosts[0].name!==name)
+      : !!(occ&&occ.online&&occ.name!==name);
     try{if(conn)conn.send({type:"probeResult",occupied:occupied,exists:true});}catch(e){}
     return;
   }
@@ -1653,8 +1703,14 @@ function hostOnData(conn,data,via){
       return;
     }
     if(seat===0){
-      // co-host seat: any number of people, keyed by nickname;
-      // same nickname reconnects to the same host entry
+      // single host seat: same nickname reconnects, anyone else is blocked
+      const existing=state.hosts[0];
+      if(existing&&existing.name!==name){
+        const r={type:"reject",targetSeat:0,targetName:name,
+          reason:"主持位已經有人了，請換一個座位號碼"};
+        sendSync(r);try{if(conn)conn.send(r);}catch(e){}
+        return;
+      }
       let h=state.hosts.find(x=>x.name===name);
       const isNew=!h||h.online===false;
       if(!h){h={name:name,online:true,hand:false,main:false};state.hosts.push(h);}
