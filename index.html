@@ -58,9 +58,56 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #syncDot.wait{background:var(--accent)}
 #topbar .spacer{flex:1}
 #main{flex:1;display:flex;min-height:0}
-#videoWrap{flex:1;position:relative;background:#000;min-width:0;min-height:0}
-#jitsi{position:absolute;inset:0}
-#jitsi iframe{width:100%;height:100%;border:0}
+#videoWrap{flex:1;position:relative;background:#000;min-width:0;min-height:0;display:flex;flex-direction:column}
+#videoStage{flex:1;position:relative;min-height:0;overflow:hidden}
+#videoGrid{position:absolute;inset:0;display:grid;gap:8px;padding:8px}
+.vtile{position:relative;background:#1c2739;border-radius:14px;overflow:hidden;min-width:0;min-height:0;
+  border:3px solid transparent}
+.vtile.speaking{border-color:var(--green);box-shadow:0 0 0 2px rgba(34,197,94,.55)}
+.vtile.turn{border-color:var(--accent)}
+.vtile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#101827}
+.vtile.screen video{object-fit:contain;background:#000}
+.vtile .avatar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.vtile .avatar .circle{width:auto;height:min(88px,78%);aspect-ratio:1;border-radius:50%;
+  background:var(--accent2);color:#fff;font-weight:900;font-size:42px;
+  display:flex;align-items:center;justify-content:center}
+.vtile .seat-badge{position:absolute;top:8px;left:8px;z-index:6;min-width:46px;height:46px;padding:0 8px;
+  border-radius:50%;background:var(--accent);color:#1a1400;font-weight:900;font-size:26px;line-height:1;
+  display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #000a;border:2px solid #0006}
+.vtile .hand-badge{position:absolute;top:8px;right:8px;z-index:4;font-size:30px;filter:drop-shadow(0 2px 4px #000)}
+.vtile .name-pill{position:absolute;left:8px;bottom:8px;z-index:4;max-width:calc(100% - 16px);
+  background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vtile .dead-overlay{position:absolute;inset:0;z-index:5;background:rgba(8,10,16,.9);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:10px;text-align:center}
+.vtile .dead-name{font-size:clamp(20px,4vw,34px);font-weight:900;color:#fff;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vtile .dead-stamp{color:#ff3b30;border:5px solid #ff3b30;border-radius:10px;padding:2px 20px 6px;
+  font-size:clamp(30px,6vw,52px);font-weight:900;letter-spacing:10px;text-indent:10px;
+  transform:rotate(-12deg);background:rgba(255,59,48,.08);box-shadow:inset 0 0 0 2px rgba(255,59,48,.35)}
+#videoToolbar{flex:0 0 auto;display:flex;justify-content:center;align-items:center;gap:8px;
+  padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--bg2);border-top:1px solid var(--line)}
+#videoToolbar button{min-width:56px;height:52px;border-radius:14px;font-size:21px;padding:4px 8px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.1}
+#videoToolbar button span{font-size:11px;color:var(--muted)}
+#videoToolbar button.off{background:var(--red);color:#fff}
+#videoToolbar button.off span{color:#ffe1e1}
+#videoToolbar button.on{background:var(--accent);color:#1a1400}
+#videoToolbar button.on span{color:#5c4a00}
+#videoToolbar button.leave{background:var(--red);color:#fff}
+#videoToolbar button.leave span{color:#ffe1e1}
+#chatPanel{position:absolute;right:10px;bottom:76px;z-index:8;width:min(340px,calc(100% - 20px));
+  height:min(430px,70%);background:rgba(17,24,39,.97);border:1px solid var(--line);border-radius:16px;
+  display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px #000c}
+#chatPanel .chat-head{display:flex;align-items:center;justify-content:space-between;
+  padding:10px 14px;border-bottom:1px solid var(--line);font-weight:800}
+#chatMsgs{flex:1;overflow-y:auto;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.chat-msg{font-size:15px;line-height:1.5;word-break:break-word}
+.chat-msg b{color:var(--accent)}
+.chat-msg .chat-text{color:var(--text)}
+#chatForm{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
+#chatForm input{flex:1;min-width:0}
+#chatForm button{flex:0 0 auto}
 #videoMsg{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;
   align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:20px;z-index:3;background:#0b1220}
 #nightOverlay{position:absolute;inset:0;z-index:5;background:rgba(3,6,16,.96);
@@ -163,6 +210,18 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   .seat-name{font-size:14px}
   .seat-btns button{font-size:12px;padding:7px 1px}
   #nightOverlay .big{font-size:34px}
+  #videoGrid{gap:6px;padding:6px}
+  .vtile{border-radius:10px;border-width:2px}
+  .vtile .seat-badge{min-width:38px;height:38px;font-size:21px;top:6px;left:6px}
+  .vtile .name-pill{font-size:13px;left:6px;bottom:6px;padding:3px 8px}
+  .vtile .avatar .circle{font-size:32px}
+  .vtile .hand-badge{font-size:24px}
+  #videoToolbar{gap:5px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+  #videoToolbar button{min-width:0;flex:1;height:50px;font-size:20px;padding:3px 2px}
+  #chatPanel{bottom:66px}
+  .vtile .dead-overlay{gap:5px}
+  .vtile .dead-name{font-size:16px}
+  .vtile .dead-stamp{font-size:25px;border-width:3px;padding:0 12px 3px;letter-spacing:6px;text-indent:6px}
 }
 /* phone landscape: sidebar layout, compact */
 @media (max-height:500px) and (min-width:701px){
@@ -233,7 +292,21 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 
   <div id="main">
     <div id="videoWrap">
-      <div id="jitsi"></div>
+      <div id="videoStage"><div id="videoGrid"></div></div>
+      <div id="videoToolbar">
+        <button type="button" id="micBtn" class="off" title="麥克風">🔇<span>麥克風</span></button>
+        <button type="button" id="camBtn" title="鏡頭">📷<span>鏡頭</span></button>
+        <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
+        <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
+        <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
+        <button type="button" id="fullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
+        <button type="button" id="leaveVideoBtn" class="leave" title="離開會議">📞<span>離開</span></button>
+      </div>
+      <div id="chatPanel" class="hidden">
+        <div class="chat-head"><span>💬 聊天</span><button type="button" class="small ghost" id="chatClose">關閉</button></div>
+        <div id="chatMsgs"></div>
+        <form id="chatForm"><input id="chatInput" maxlength="300" placeholder="輸入訊息…" autocomplete="off"><button type="submit" class="primary">送出</button></form>
+      </div>
       <div id="videoMsg">
         <div style="font-size:40px">🎥</div>
         <div id="videoMsgText">正在連接視訊…<br>瀏覽器詢問時，請允許使用鏡頭和麥克風</div>
@@ -273,7 +346,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
             <button type="button" id="dirBtn">發言方向：順向</button>
             <button type="button" id="drawBtn">🎲 隨機抽一位</button>
           </div>
-          <div class="hint">點座位可以指定發言者；「上一位／下一位／隨機抽」會自動開始計時，並跳過空位和已死亡的玩家。剩 5 秒時主持人裝置會語音倒數。</div>
+          <div class="hint">點座位可以指定發言者；「上一位／下一位／隨機抽」會自動開始計時，並跳過空位和已出局的玩家。剩 5 秒時主持人裝置會語音倒數。</div>
         </div>
         <div class="hint hidden" id="timerGuestNote">計時由主持人控制，你這邊會同步顯示。</div>
       </div>
@@ -325,7 +398,7 @@ const SERVERS=["fairmeeting.net","jitsi.riot.im"];
 let me=null;            // {role,name,seat,code,mode}
 let state=null;         // host authoritative / guest copy
 let peer=null, hostConn=null, guestConns={}; // host: seat->conn
-let jitsiApi=null, currentServer=null, audioMuted=true;
+let currentServer=null, audioMuted=true;
 let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
 let createMode=12, inviteMode=null;
@@ -413,8 +486,9 @@ function setSync(kind,text){
 }
 function leaveRoom(){
   try{if(me&&me.role==="guest"&&hostConn&&hostConn.open)hostConn.send({type:"leave",seat:me.seat});}catch(e){}
-  try{if(jitsiApi)jitsiApi.dispose();}catch(e){}
-  location.href=location.pathname;
+  videoGen++;
+  teardownVideo(true).finally(()=>{location.href=location.pathname;});
+  setTimeout(()=>{location.href=location.pathname;},1200);
 }
 $("leaveTop").onclick=leaveRoom;$("leaveBtn").onclick=leaveRoom;
 $("copyCodeTop").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
@@ -437,91 +511,471 @@ $("drawerClose").onclick=()=>{
   document.querySelectorAll("#tabbar button").forEach(x=>x.classList.remove("on"));
 };
 
-/* ---------------- Jitsi video ---------------- */
-const apiScriptCache={};
-function loadExternalApi(domain){
-  if(apiScriptCache[domain])return apiScriptCache[domain];
-  apiScriptCache[domain]=new Promise((resolve,reject)=>{
+/* ---------------- custom video grid (lib-jitsi-meet) ---------------- */
+const SERVER_CONFIG={
+  "fairmeeting.net":{domain:"fairmeeting.net",muc:"muc.fairmeeting.net",
+    bosh:"https://fairmeeting.net/http-bind",websocket:"wss://fairmeeting.net/xmpp-websocket",
+    lib:"https://fairmeeting.net/libs/lib-jitsi-meet.min.js"},
+  "jitsi.riot.im":{domain:"meet.jitsi",muc:"muc.meet.jitsi",
+    bosh:"https://meet.element.io/http-bind",websocket:"wss://meet.element.io/xmpp-websocket",
+    focusUserJid:"focus@auth.meet.jitsi",
+    lib:"https://jitsi.riot.im/libs/lib-jitsi-meet.min.js"}
+};
+let jitsiConnection=null,jitsiConference=null,localTracks={},videoGen=0;
+let conferenceJoined=false,dominantSpeakerId=null,localHand=false,sharing=false;
+let participants=new Map(); // id -> participant/tile record
+const placeholderEls=new Map(); // seat tile element cache (avoid duplicates)
+const libCache={};
+
+function parseSeat(display){
+  const m=String(display||"").match(/^\s*(\d{1,2})\s*號\s*｜\s*(.*)$/);
+  if(!m)return{seat:null,name:String(display||"玩家")};
+  return{seat:+m[1],name:m[2]||"玩家"};
+}
+function ensureParticipant(id,display,isLocal,kind){
+  let p=participants.get(id);
+  if(!p){
+    p={id:id,isLocal:!!isLocal,kind:kind||"camera",seat:null,name:"玩家",
+       audioTrack:null,videoTrack:null,audioMuted:true,videoMuted:true,hand:false,el:null};
+    participants.set(id,p);
+  }
+  if(display!==undefined&&display!==null){
+    const parsed=parseSeat(display);
+    p.seat=parsed.seat;p.name=parsed.name;p.displayName=display;
+  }
+  if(isLocal){p.seat=me.seat;p.name=me.name;}
+  return p;
+}
+function tileList(){
+  const tiles=[...participants.values()];
+  // placeholder tiles for seated players whose video has not connected yet
+  if(me&&state){
+    const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat).map(t=>t.seat));
+    for(let n=1;n<=state.mode;n++){
+      const occ=state.seats[n];
+      if(occ&&!presentSeats.has(n)){
+        tiles.push({id:"seat-"+n,kind:"camera",seat:n,name:occ.name,placeholder:true,
+          audioMuted:true,videoMuted:true,hand:!!occ.hand,el:placeholderEls.get(n)||null});
+      }
+    }
+  }
+  tiles.sort((a,b)=>{
+    const sa=a.seat||999,sb=b.seat||999;
+    if(sa!==sb)return sa-sb;
+    if(a.kind!==b.kind)return a.kind==="camera"?-1:1;
+    return String(a.name).localeCompare(String(b.name));
+  });
+  return tiles;
+}
+function buildTile(p){
+  const el=document.createElement("div");
+  el.className="vtile"+(p.kind==="screen"?" screen":"");
+  el.dataset.pid=p.id;
+  el.innerHTML='<div class="avatar"><div class="circle"></div></div>'+
+    '<div class="seat-badge"></div><div class="hand-badge hidden">✋</div>'+
+    '<div class="name-pill"></div>'+
+    '<div class="dead-overlay hidden"><div class="dead-name"></div><div class="dead-stamp">淘汰</div></div>';
+  p.el=el;
+  if(p.videoTrack)attachVideo(p);
+  if(p.audioTrack)attachAudio(p);
+  return el;
+}
+function attachVideo(p){
+  if(!p.el||!p.videoTrack)return;
+  let v=p.el.querySelector("video");
+  if(!v){v=document.createElement("video");v.autoplay=true;v.playsInline=true;
+    if(p.isLocal)v.muted=true;p.el.insertBefore(v,p.el.firstChild);}
+  try{p.videoTrack.attach(v);}catch(e){}
+}
+function attachAudio(p){
+  if(!p.el||!p.audioTrack||p.isLocal)return;
+  let a=p.el.querySelector("audio");
+  if(!a){a=document.createElement("audio");a.autoplay=true;p.el.appendChild(a);}
+  try{p.audioTrack.attach(a);}catch(e){}
+}
+function layoutGrid(count,shareTile){
+  const grid=$("videoGrid"),stage=$("videoStage");
+  const W=stage.clientWidth||800,H=stage.clientHeight||600;
+  let cols;
+  if(count<=1)cols=1;
+  else if(W<=700)cols=2;
+  else cols=Math.max(2,Math.min(count,Math.ceil(Math.sqrt(count*(W/Math.max(H,1))))));
+  if(shareTile){
+    const rest=Math.max(0,count-1);
+    const rows=1+Math.ceil(rest/cols);
+    grid.style.gridTemplateColumns="repeat("+cols+",1fr)";
+    grid.style.gridTemplateRows="2.2fr"+(rows>1?" repeat("+(rows-1)+",1fr)":"");
+  }else{
+    const rows=Math.ceil(count/cols);
+    grid.style.gridTemplateColumns="repeat("+cols+",1fr)";
+    grid.style.gridTemplateRows="repeat("+rows+",1fr)";
+  }
+  return cols;
+}
+function renderVideo(){
+  if(!me)return;
+  const grid=$("videoGrid");
+  const tiles=tileList();
+  const shareTile=tiles.find(t=>t.kind==="screen"&&t.videoTrack&&!t.videoMuted)||null;
+  const seen=new Set();
+  tiles.forEach(p=>{
+    seen.add(p.id);
+    const el=p.el||buildTile(p);
+    if(p.placeholder)placeholderEls.set(p.seat,el);
+    grid.appendChild(el); // append in sorted order = fixed seat order
+    const occ=p.seat&&state?state.seats[p.seat]:null;
+    const dead=!!(occ&&occ.alive===false);
+    const hand=!!(p.hand||(occ&&occ.hand));
+    el.classList.toggle("speaking",!!dominantSpeakerId&&p.id===dominantSpeakerId&&!dead);
+    el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&p.kind==="camera"&&!dead);
+    el.style.gridColumn=(shareTile&&p===shareTile)?"1 / -1":"";
+    el.style.order=(shareTile&&p===shareTile)?"-1":"0";
+    el.querySelector(".seat-badge").textContent=p.seat?p.seat:"？";
+    el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
+    const label=p.kind==="screen"
+      ?(p.seat?p.seat+"號｜":"")+p.name+" 的畫面"
+      :(p.seat?p.seat+"號｜"+p.name:p.name);
+    el.querySelector(".name-pill").innerHTML=esc(label)+(p.audioMuted&&p.kind==="camera"?" 🔇":"");
+    const showVideo=!!p.videoTrack&&!p.videoMuted;
+    const v=el.querySelector("video");
+    if(v)v.style.display=showVideo?"":"none";
+    const avatar=el.querySelector(".avatar");
+    avatar.style.display=showVideo?"none":"flex";
+    avatar.querySelector(".circle").textContent=p.seat?p.seat:"？";
+    const overlay=el.querySelector(".dead-overlay");
+    overlay.classList.toggle("hidden",!dead);
+    if(dead)overlay.querySelector(".dead-name").textContent=p.name;
+  });
+  [...grid.children].forEach(el=>{if(!seen.has(el.dataset.pid))el.remove();});
+  [...placeholderEls.keys()].forEach(n=>{if(!seen.has("seat-"+n))placeholderEls.delete(n);});
+  layoutGrid(tiles.length,shareTile);
+  updateToolbar();
+}
+window.addEventListener("resize",()=>{if(me)renderVideo();});
+
+function updateToolbar(){
+  const mic=$("micBtn"),cam=$("camBtn");
+  mic.innerHTML=(audioMuted?"🔇":"🎤")+"<span>麥克風</span>";
+  mic.classList.toggle("off",audioMuted);
+  const camOff=!localTracks.video||localTracks.video.isMuted();
+  cam.innerHTML=(camOff?"🚫":"📷")+"<span>鏡頭</span>";
+  cam.classList.toggle("off",camOff);
+  $("shareBtn").classList.toggle("on",sharing);
+  $("handBtn").classList.toggle("on",localHand);
+}
+function syncLocalTile(){
+  const p=ensureParticipant("local",displayName(me.seat,me.name),true);
+  p.audioTrack=localTracks.audio||null;
+  p.videoTrack=localTracks.video||null;
+  p.audioMuted=audioMuted;
+  p.videoMuted=!localTracks.video||localTracks.video.isMuted();
+  p.hand=localHand;
+  if(p.el){attachVideo(p);}
+  renderVideo();
+}
+function loadLib(domain){
+  if(window.JitsiMeetJS&&libCache.loaded)return Promise.resolve();
+  if(libCache[domain])return libCache[domain];
+  libCache[domain]=new Promise((resolve,reject)=>{
     const s=document.createElement("script");
-    s.src="https://"+domain+"/external_api.js";
-    const to=setTimeout(()=>reject(new Error("timeout")),12000);
-    s.onload=()=>{clearTimeout(to);resolve();};
-    s.onerror=()=>{clearTimeout(to);delete apiScriptCache[domain];reject(new Error("load fail"));};
+    s.src=SERVER_CONFIG[domain].lib;
+    const to=setTimeout(()=>reject(new Error("lib timeout")),15000);
+    s.onload=()=>{clearTimeout(to);
+      if(window.JitsiMeetJS){libCache.loaded=true;resolve();}
+      else reject(new Error("lib missing"));};
+    s.onerror=()=>{clearTimeout(to);delete libCache[domain];reject(new Error("lib load fail"));};
     document.head.appendChild(s);
   });
-  return apiScriptCache[domain];
+  return libCache[domain];
+}
+async function teardownVideo(disposeLocal){
+  const conf=jitsiConference,conn=jitsiConnection;
+  jitsiConference=null;jitsiConnection=null;conferenceJoined=false;dominantSpeakerId=null;
+  participants.forEach(p=>{if(p.el)p.el.remove();});
+  participants=new Map();
+  if(disposeLocal){
+    Object.values(localTracks).forEach(t=>{try{t.dispose();}catch(e){}});
+    localTracks={};sharing=false;
+  }else{
+    // keep local tracks for rejoin on the other server; drop screen share
+    if(localTracks.desktop){try{localTracks.desktop.dispose();}catch(e){}delete localTracks.desktop;sharing=false;}
+  }
+  if(conf){try{await conf.leave();}catch(e){}}
+  if(conn){try{conn.disconnect();}catch(e){}}
+}
+function videoFailed(domain,gen){
+  if(gen!==videoGen||currentServer!==domain)return;
+  failedServers[domain]=true;
+  const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
+  if(other){
+    toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
+    if(me.role==="host"){state.server=other;hostChanged();}
+    startJitsi(other);
+  }else{
+    $("videoMsgText").innerHTML="兩台視訊伺服器都連不上。<br>請檢查網路後重新整理頁面，或稍後再試。";
+    $("videoMsg").classList.remove("hidden");
+  }
+}
+async function createLocalMedia(){
+  if(localTracks.audio||localTracks.video)return;
+  const opts={devices:["audio","video"],constraints:{video:{height:{ideal:480,max:480,min:180},
+    width:{ideal:854,max:854,min:320},facingMode:"user"}}};
+  let tracks=[];
+  try{tracks=await JitsiMeetJS.createLocalTracks(opts);}
+  catch(e){
+    try{tracks=await JitsiMeetJS.createLocalTracks({devices:["audio"]});}
+    catch(_){
+      try{tracks=await JitsiMeetJS.createLocalTracks({devices:["video"],constraints:opts.constraints});}
+      catch(__){tracks=[];}
+    }
+  }
+  tracks.forEach(t=>{localTracks[t.getType()]=t;});
+  if(localTracks.audio){try{await localTracks.audio.mute();}catch(e){}}
+  audioMuted=true;
+  if(!tracks.length)toast("沒有取得鏡頭／麥克風權限，你可以先看大家的畫面");
 }
 async function startJitsi(domain){
+  const gen=++videoGen;
   currentServer=domain;
   $("videoMsg").classList.remove("hidden");
   $("videoMsgText").innerHTML="正在連接視訊…<br>瀏覽器詢問時，請允許使用鏡頭和麥克風";
-  try{await loadExternalApi(domain);}
-  catch(e){
-    failedServers[domain]=true;
-    const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
-    if(other){toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
-      if(me.role==="host"){state.server=other;hostChanged();}
-      return startJitsi(other);}
-    $("videoMsgText").textContent="視訊伺服器連不上，請檢查網路後重新整理頁面";
-    return;
-  }
-  if(currentServer!==domain)return; // superseded while loading
-  try{if(jitsiApi)jitsiApi.dispose();}catch(e){}
-  $("jitsi").innerHTML="";
-  const toolbar=["microphone","camera","desktop","chat","raisehand","tileview","fullscreen","hangup"];
-  jitsiApi=new JitsiMeetExternalAPI(domain,{
-    roomName:jitsiRoom(me.code),
-    width:"100%",height:"100%",
-    parentNode:$("jitsi"),
-    lang:"zh-TW",
-    userInfo:{displayName:displayName(me.seat,me.name)},
-    configOverwrite:{
-      startWithAudioMuted:true,
-      startWithVideoMuted:false,
-      prejoinConfig:{enabled:false},
-      resolution:480,
-      constraints:{video:{height:{ideal:480,max:480,min:180},width:{ideal:854,max:854,min:320}}},
-      disableDeepLinking:true,
-      enableWelcomePage:false,
-      hideConferenceSubject:true,
-      subject:"狼人殺視訊",
-      defaultLanguage:"zh-TW",
-      toolbarButtons:toolbar,
-      notifications:[]
-    },
-    interfaceConfigOverwrite:{
-      TOOLBAR_BUTTONS:toolbar,
-      SHOW_JITSI_WATERMARK:false,
-      SHOW_WATERMARK_FOR_GUESTS:false,
-      MOBILE_APP_PROMO:false,
-      DEFAULT_BACKGROUND:"#0b1220",
-      HIDE_INVITE_MORE_HEADER:true
+  await teardownVideo(false);
+  if(gen!==videoGen)return;
+  syncLocalTile();
+  try{await loadLib(domain);}
+  catch(e){videoFailed(domain,gen);return;}
+  if(gen!==videoGen)return;
+  try{
+    if(!libCache.inited){
+      JitsiMeetJS.init({disableAudioLevels:false});
+      try{JitsiMeetJS.setLogLevel(JitsiMeetJS.logLevels.ERROR);}catch(e){}
+      libCache.inited=true;
     }
-  });
-  let joined=false;
-  const joinTimer=setTimeout(()=>{
-    if(joined||currentServer!==domain)return;
-    failedServers[domain]=true;
-    const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
-    if(other){toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
-      if(me.role==="host"){state.server=other;hostChanged();}
-      startJitsi(other);}
-    else $("videoMsgText").textContent="視訊伺服器連不上，請檢查網路後重新整理頁面";
-  },25000);
-  jitsiApi.addEventListener("videoConferenceJoined",()=>{
-    joined=true;clearTimeout(joinTimer);
+    await createLocalMedia();
+    if(gen!==videoGen)return;
+    syncLocalTile();
+    const cfg=SERVER_CONFIG[domain];
+    const options={hosts:{domain:cfg.domain,muc:cfg.muc},
+      serviceUrl:cfg.websocket,websocket:cfg.websocket,bosh:cfg.bosh,
+      clientNode:"https://wouldwolf0729.github.io/werewolf-meet"};
+    if(cfg.focusUserJid)options.focusUserJid=cfg.focusUserJid;
+    const conn=new JitsiMeetJS.JitsiConnection(null,null,options);
+    jitsiConnection=conn;
+    const joinTimer=setTimeout(()=>{if(!conferenceJoined)videoFailed(domain,gen);},25000);
+    conn.addEventListener(JitsiMeetJS.events.connection.CONNECTION_ESTABLISHED,()=>{
+      if(gen!==videoGen)return;
+      const conf=conn.initJitsiConference(jitsiRoom(me.code).toLowerCase(),
+        {openBridgeChannel:true,p2p:{enabled:false}});
+      jitsiConference=conf;
+      wireConference(conf,domain,gen,joinTimer);
+      conf.setDisplayName(displayName(me.seat,me.name));
+      Object.values(localTracks).forEach(t=>{try{conf.addTrack(t);}catch(e){}});
+      conf.join();
+    });
+    conn.addEventListener(JitsiMeetJS.events.connection.CONNECTION_FAILED,()=>{
+      clearTimeout(joinTimer);videoFailed(domain,gen);
+    });
+    conn.addEventListener(JitsiMeetJS.events.connection.CONNECTION_DISCONNECTED,()=>{
+      if(gen===videoGen&&conferenceJoined){
+        conferenceJoined=false;
+        $("videoMsgText").innerHTML="視訊連線中斷，正在重新連接…";
+        $("videoMsg").classList.remove("hidden");
+        setTimeout(()=>{if(gen===videoGen)startJitsi(domain);},3000);
+      }
+    });
+    conn.connect();
+  }catch(e){
+    console.error(e);videoFailed(domain,gen);
+  }
+}
+function wireConference(conf,domain,gen,joinTimer){
+  const E=JitsiMeetJS.events.conference;
+  conf.on(E.CONFERENCE_JOINED,()=>{
+    if(gen!==videoGen)return;
+    conferenceJoined=true;clearTimeout(joinTimer);
     $("videoMsg").classList.add("hidden");
-    try{jitsiApi.executeCommand("displayName",displayName(me.seat,me.name));}catch(e){}
-    try{jitsiApi.executeCommand("setTileView",true);}catch(e){}
+    try{conf.setDisplayName(displayName(me.seat,me.name));}catch(e){}
+    syncLocalTile();
   });
-  jitsiApi.addEventListener("audioMuteStatusChanged",e=>{audioMuted=!!e.muted;});
-  jitsiApi.addEventListener("readyToClose",()=>{leaveRoom();});
+  conf.on(E.CONFERENCE_FAILED,()=>{clearTimeout(joinTimer);videoFailed(domain,gen);});
+  conf.on(E.USER_JOINED,(id,user)=>{
+    ensureParticipant(id,user&&user.getDisplayName?user.getDisplayName():null);
+    renderVideo();
+  });
+  conf.on(E.USER_LEFT,id=>{
+    [id,id+"-screen"].forEach(k=>{
+      const p=participants.get(k);
+      if(p&&p.el)p.el.remove();
+      participants.delete(k);
+    });
+    if(dominantSpeakerId===id)dominantSpeakerId=null;
+    renderVideo();
+  });
+  conf.on(E.DISPLAY_NAME_CHANGED,(id,display)=>{
+    ensureParticipant(id,display);renderVideo();
+  });
+  conf.on(E.TRACK_ADDED,track=>{
+    if(track.isLocal())return;
+    const ownerId=track.getParticipantId();
+    const user=conf.getParticipantById?conf.getParticipantById(ownerId):null;
+    const display=user&&user.getDisplayName?user.getDisplayName():null;
+    const isScreen=track.getType()==="video"&&track.getVideoType&&track.getVideoType()==="desktop";
+    const p=ensureParticipant(isScreen?ownerId+"-screen":ownerId,display,false,isScreen?"screen":"camera");
+    if(track.getType()==="audio"){p.audioTrack=track;p.audioMuted=track.isMuted();}
+    else{p.videoTrack=track;p.videoMuted=track.isMuted();}
+    if(p.el){attachVideo(p);attachAudio(p);}
+    renderVideo();
+  });
+  conf.on(E.TRACK_REMOVED,track=>{
+    if(track.isLocal())return;
+    participants.forEach(p=>{
+      if(p.audioTrack===track){p.audioTrack=null;p.audioMuted=true;}
+      if(p.videoTrack===track){
+        p.videoTrack=null;p.videoMuted=true;
+        if(p.kind==="screen"){if(p.el)p.el.remove();participants.delete(p.id);}
+      }
+    });
+    renderVideo();
+  });
+  conf.on(E.TRACK_MUTE_CHANGED,track=>{
+    if(track.isLocal()){
+      if(track.getType()==="audio"){audioMuted=track.isMuted();syncLocalTile();}
+      else syncLocalTile();
+      return;
+    }
+    participants.forEach(p=>{
+      if(p.audioTrack===track)p.audioMuted=track.isMuted();
+      if(p.videoTrack===track)p.videoMuted=track.isMuted();
+    });
+    renderVideo();
+  });
+  conf.on(E.DOMINANT_SPEAKER_CHANGED,id=>{
+    dominantSpeakerId=id;renderVideo();
+  });
+  conf.on(E.MESSAGE_RECEIVED,(id,text)=>{
+    const p=participants.get(id);
+    appendChat(p?(p.seat?p.seat+"號｜"+p.name:p.name):"玩家",text);
+  });
+}
+async function muteSelf(){
+  if(localTracks.audio&&!localTracks.audio.isMuted()){
+    try{await localTracks.audio.mute();}catch(e){}
+  }
+  audioMuted=true;syncLocalTile();
 }
 function muteEveryone(){
-  if(!jitsiApi)return;
-  try{jitsiApi.executeCommand("muteEveryone","audio");}catch(e){}
-  if(!audioMuted){try{jitsiApi.executeCommand("toggleAudio");}catch(e){}}
+  // every client runs our page: host broadcasts a PeerJS command,
+  // each guest mutes themselves; host mutes too. No moderator rights needed.
+  if(me.role==="host"){
+    Object.values(guestConns).forEach(c=>{try{if(c.open)c.send({type:"muteAll"});}catch(e){}});
+  }
+  muteSelf();
 }
+
+/* ---------------- video toolbar ---------------- */
+$("micBtn").onclick=async()=>{
+  if(!localTracks.audio){
+    try{
+      const tracks=await JitsiMeetJS.createLocalTracks({devices:["audio"]});
+      localTracks.audio=tracks[0];
+      if(jitsiConference)await jitsiConference.addTrack(localTracks.audio);
+    }catch(e){toast("麥克風權限沒有開啟，請在瀏覽器允許使用麥克風");return;}
+  }
+  try{
+    if(localTracks.audio.isMuted())await localTracks.audio.unmute();
+    else await localTracks.audio.mute();
+  }catch(e){}
+  audioMuted=localTracks.audio.isMuted();syncLocalTile();
+};
+$("camBtn").onclick=async()=>{
+  if(!localTracks.video){
+    try{
+      const tracks=await JitsiMeetJS.createLocalTracks({devices:["video"],
+        constraints:{video:{height:{ideal:480,max:480,min:180},width:{ideal:854,max:854,min:320},facingMode:"user"}}});
+      localTracks.video=tracks[0];
+      if(jitsiConference)await jitsiConference.addTrack(localTracks.video);
+    }catch(e){toast("鏡頭權限沒有開啟，請在瀏覽器允許使用鏡頭");return;}
+    syncLocalTile();return;
+  }
+  try{
+    if(localTracks.video.isMuted())await localTracks.video.unmute();
+    else await localTracks.video.mute();
+  }catch(e){}
+  syncLocalTile();
+};
+async function stopShare(){
+  const t=localTracks.desktop;
+  sharing=false;delete localTracks.desktop;
+  const p=participants.get("local-screen");
+  if(p&&p.el)p.el.remove();
+  participants.delete("local-screen");
+  if(t){
+    if(jitsiConference){try{await jitsiConference.removeTrack(t);}catch(e){}}
+    try{t.dispose();}catch(e){}
+  }
+  renderVideo();
+}
+$("shareBtn").onclick=async()=>{
+  if(sharing){await stopShare();toast("已停止分享畫面");return;}
+  if(!window.JitsiMeetJS||!jitsiConference){toast("視訊還沒連上，稍等一下再分享");return;}
+  try{
+    const tracks=await JitsiMeetJS.createLocalTracks({devices:["desktop"]});
+    const t=tracks[0];localTracks.desktop=t;sharing=true;
+    const p=ensureParticipant("local-screen",displayName(me.seat,me.name),true,"screen");
+    p.videoTrack=t;p.videoMuted=false;p.audioMuted=true;
+    t.addEventListener(JitsiMeetJS.events.track.LOCAL_TRACK_STOPPED,()=>{if(sharing)stopShare();});
+    await jitsiConference.addTrack(t);
+    if(p.el)attachVideo(p);
+    renderVideo();toast("正在分享你的畫面");
+  }catch(e){sharing=false;toast("分享畫面取消或不支援（手機瀏覽器可能不能分享）");renderVideo();}
+};
+$("handBtn").onclick=()=>{
+  localHand=!localHand;
+  if(me.role==="host"){
+    if(state.seats[me.seat])state.seats[me.seat].hand=localHand;
+    hostChanged();
+  }else if(hostConn&&hostConn.open){
+    try{hostConn.send({type:"hand",seat:me.seat,raised:localHand});}catch(e){}
+  }
+  syncLocalTile();
+  toast(localHand?"你舉手了 ✋":"你放下手了");
+};
+$("fullBtn").onclick=()=>{
+  const wrap=$("videoWrap");
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  else if(wrap.requestFullscreen)wrap.requestFullscreen().catch(()=>toast("這個瀏覽器不支援全螢幕"));
+};
+$("leaveVideoBtn").onclick=()=>leaveRoom();
+$("chatBtn").onclick=()=>{
+  $("chatPanel").classList.toggle("hidden");
+  if(!$("chatPanel").classList.contains("hidden"))$("chatInput").focus();
+};
+$("chatClose").onclick=()=>$("chatPanel").classList.add("hidden");
+const seenChatIds=new Set();
+function appendChat(who,text){
+  const box=$("chatMsgs");
+  const div=document.createElement("div");div.className="chat-msg";
+  div.innerHTML="<b>"+esc(who)+"：</b><span class='chat-text'>"+esc(text)+"</span>";
+  box.appendChild(div);box.scrollTop=box.scrollHeight;
+}
+function receiveChat(msg){
+  if(!msg||seenChatIds.has(msg.id))return;
+  seenChatIds.add(msg.id);
+  appendChat(msg.who,msg.text);
+}
+$("chatForm").onsubmit=e=>{
+  e.preventDefault();
+  const text=$("chatInput").value.trim();if(!text)return;
+  $("chatInput").value="";
+  const msg={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),
+    who:me.seat+"號｜"+me.name,text:text};
+  receiveChat(msg);
+  if(me.role==="host"){
+    Object.values(guestConns).forEach(c=>{try{if(c.open)c.send({type:"chatMsg",msg:msg});}catch(_){}});
+  }else if(hostConn&&hostConn.open){
+    try{hostConn.send({type:"chat",msg:msg});}catch(_){}
+  }
+};
 
 /* ---------------- PeerJS sync (seats + timer only) ---------------- */
 function broadcast(){
@@ -579,6 +1033,14 @@ function hostOnData(conn,data){
     try{conn.send({type:"welcome",state:state,hostNow:Date.now()});}catch(e){}
     hostChanged();
     toast(seat+"號｜"+name+" 加入了");
+  }else if(data.type==="hand"){
+    const seat=+data.seat;
+    if(state.seats[seat]){state.seats[seat].hand=!!data.raised;hostChanged();}
+  }else if(data.type==="chat"){
+    if(data.msg){
+      receiveChat(data.msg);
+      Object.values(guestConns).forEach(c=>{try{if(c.open)c.send({type:"chatMsg",msg:data.msg});}catch(e){}});
+    }
   }else if(data.type==="leave"){
     const seat=+data.seat;
     if(guestConns[seat]===conn)delete guestConns[seat];
@@ -613,6 +1075,10 @@ function startGuestPeer(firstTry){
         if(!settled){settled=true;clearTimeout(guestWaitTimer);
           if(!guestEntered){guestEntered=true;enterRoom();}}
         setSync("ok","已同步");
+      }else if(data.type==="muteAll"){
+        muteSelf();
+      }else if(data.type==="chatMsg"){
+        receiveChat(data.msg);
       }else if(data.type==="reject"){
         if(!guestEntered){
           settled=true;clearTimeout(guestWaitTimer);
@@ -689,7 +1155,7 @@ function renderAll(){
   $("nightBtn").className=state.night?"primary":"blue";
   $("nightOverlay").classList.toggle("hidden",!state.night);
   if(me.role==="host")$("serverSel").value=state.server;
-  renderSeats();tickTimer();
+  renderSeats();tickTimer();renderVideo();
 }
 function renderSeats(){
   const grid=$("seatGrid");grid.innerHTML="";
@@ -701,7 +1167,7 @@ function renderSeats(){
     div.className="seat"+(state.speaker===n?" speaking":"")+(!occ?" empty":"")+(occ&&occ.alive===false?" dead":"");
     let status;
     if(!occ)status="空位";
-    else if(occ.alive===false)status="已死亡";
+    else if(occ.alive===false)status="已出局";
     else if(state.speaker===n)status="發言中";
     else status=occ.online===false?"連線中斷":(occ.host?"主持人":"存活");
     if(occ&&occ.host&&occ.alive!==false&&state.speaker!==n)status="主持人";
@@ -713,7 +1179,7 @@ function renderSeats(){
       const speak=document.createElement("button");speak.type="button";speak.textContent="發言";
       speak.onclick=e=>{e.stopPropagation();setSpeaker(n,false);};
       const dead=document.createElement("button");dead.type="button";
-      dead.textContent=occ.alive===false?"復活":"標記死亡";
+      dead.textContent=occ.alive===false?"取消出局":"標記出局";
       dead.onclick=e=>{e.stopPropagation();
         state.seats[n].alive=occ.alive===false?true:false;hostChanged();};
       btns.appendChild(speak);btns.appendChild(dead);div.appendChild(btns);
