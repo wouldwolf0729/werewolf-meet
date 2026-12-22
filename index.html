@@ -441,6 +441,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 
       <div class="panel" data-panel="seats">
         <h3>🪑 座位 <span id="seatCount" style="color:var(--muted);font-size:13px"></span></h3>
+        <button type="button" id="reviveAllBtn" class="primary" style="width:100%;margin-bottom:10px;padding:12px" disabled>♻ 全部復活（淘汰畫面都拿掉）</button>
         <div id="seatGrid"></div>
         <div class="hint" id="seatHint">黃框是目前發言者。</div>
       </div>
@@ -1490,6 +1491,7 @@ function toggleFullscreen(){
     else toast("這個瀏覽器不支援全螢幕");
   }
 }
+$("reviveAllBtn").onclick=()=>controlAction("reviveAll",{});
 $("fullBtn").onclick=toggleFullscreen;
 $("stageFullBtn").onclick=toggleFullscreen;
 document.addEventListener("fullscreenchange",()=>{syncFullBtns();setTimeout(()=>{if(me)renderVideo();},60);});
@@ -1697,6 +1699,11 @@ function executeControl(action,pl){
       const so=ensureStateSeat(n);
       if(so){so.alive=so.alive===false?true:false;hostChanged();}
     }
+  }
+  else if(action==="reviveAll"){
+    let changed=false;
+    Object.values(state.seats).forEach(so=>{if(so&&so.alive===false){so.alive=true;changed=true;}});
+    if(changed)hostChanged();
   }
   else if(action==="muteAll"){sendSync({type:"muteAll"});muteSelf();}
   else if(action==="night"){
@@ -1980,6 +1987,13 @@ function renderSeats(){
     grid.appendChild(div);
   }
   $("seatCount").textContent="（"+occupied+" / "+state.mode+" 人）";
+  const reviveBtn=$("reviveAllBtn");
+  if(reviveBtn){
+    const anyDead=Object.values(merged).some(o=>o&&o.alive===false);
+    reviveBtn.classList.toggle("hidden",!canControl());
+    reviveBtn.disabled=!anyDead;
+    reviveBtn.style.opacity=anyDead?"1":".45";
+  }
 }
 
 /* ---------------- timer ---------------- */
