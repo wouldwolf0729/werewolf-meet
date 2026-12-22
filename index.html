@@ -492,6 +492,11 @@ function saveLastRoom(){
     {code:me.code,mode:(state&&state.mode)||me.mode,seat:me.seat,name:me.name,
      role:me.role,savedAt:Date.now()}));}catch(e){}
 }
+function clearLastRoom(){
+  try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}
+  const w=$("resumeHostWrap");if(w)w.classList.add("hidden");
+}
+let suppressSaveLast=false,returningToLast=false,returnTimer=null,probePeer=null;
 function loadLastRoom(){
   try{const r=JSON.parse(localStorage.getItem("werewolf-meet-last-room")||"null");
     if(r&&/^\d{4}$/.test(r.code)&&r.name&&r.seat>=0&&r.seat<=12)return r;}catch(e){}
@@ -558,6 +563,8 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     $("resumeHostBtn").textContent="回到剛剛的房間 "+last.code+"・"+
       (last.seat===0?"主持位":last.seat+"號")+"｜"+last.name;
     $("resumeHostBtn").onclick=()=>{
+      if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}
+      returningToLast=true;
       localStorage.setItem("werewolf-meet-name",last.name);
       me={role:"guest",name:last.name,seat:last.seat,code:last.code,
         mode:(last.mode===10||last.mode===12)?last.mode:12};
@@ -572,6 +579,27 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
     $("resumeHostBtn").onclick=resumeAsHost;
+  }
+  /* Background probe (best effort): ask the host over PeerJS whether the
+     seat is still free, WITHOUT joining or taking the seat. Only a
+     positive "occupied" answer hides the banner; probe failure (common
+     across networks) leaves it, and the click-time check decides. */
+  if(last&&last.role!=="host"&&last.seat>=1&&window.Peer){
+    try{
+      probePeer=new Peer(undefined,{pingInterval:3000});
+      const killProbe=()=>{if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}};
+      setTimeout(killProbe,7000);
+      probePeer.on("open",()=>{
+        const c=probePeer.connect(hostPeerId(last.code),{reliable:true});
+        c.on("open",()=>{try{c.send({type:"probe",seat:last.seat,name:last.name});}catch(e){}});
+        c.on("data",d=>{
+          if(d&&d.type==="probeResult"&&d.occupied){clearLastRoom();}
+          killProbe();
+        });
+        c.on("error",killProbe);
+      });
+      probePeer.on("error",killProbe);
+    }catch(e){}
   }
 })();
 
@@ -621,7 +649,8 @@ function setSync(kind,text){
   $("syncText").textContent=text;
 }
 function leaveRoom(){
-  saveLastRoom(); // home page shows 回到剛剛的房間 with this code/seat
+  if(!suppressSaveLast)saveLastRoom(); // home shows 回到剛剛的房間
+  suppressSaveLast=false;returningToLast=false;clearTimeout(returnTimer);
   try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name});}catch(e){}
   clearInterval(helloTimer);
   videoGen++;
@@ -1417,6 +1446,16 @@ function startHelloRetry(){
 }
 function onConferenceJoined(){
   if(!me)return;
+  if(returningToLast&&me.role==="guest"&&!guestGotState){
+    clearTimeout(returnTimer);
+    returnTimer=setTimeout(()=>{
+      if(me&&me.role==="guest"&&!guestGotState){
+        clearLastRoom();suppressSaveLast=true;
+        toast("房間已結束或主持人不在，即將回到首頁");
+        setTimeout(()=>leaveRoom(),1800);
+      }
+    },12000);
+  }
   if(me.role==="host"){
     setSync("ok","主持人");
     setTimeout(()=>broadcast(),500);
@@ -1529,6 +1568,13 @@ function executeControl(action,pl){
 function hostOnData(conn,data,via){
   if(!data||typeof data!=="object")return;
   normalizeState(state);
+  if(data.type==="probe"){
+    const seat=+data.seat,name=String(data.name||"");
+    const occ=seat>=1?state.seats[seat]:null;
+    const occupied=!!(occ&&occ.online&&occ.name!==name);
+    try{if(conn)conn.send({type:"probeResult",occupied:occupied,exists:true});}catch(e){}
+    return;
+  }
   if(data.type==="hello"){
     const seat=+data.seat,name=String(data.name||"").slice(0,16);
     if(!name||seat<0||seat>state.mode){
@@ -1600,6 +1646,7 @@ function guestOnData(data,via){
   if(data.type==="welcome"||data.type==="state"){
     clockOffset=(data.hostNow||Date.now())-Date.now();
     guestGotState=true;clearInterval(helloTimer);
+    returningToLast=false;clearTimeout(returnTimer);
     applyRemoteState(data.state);
     setSync("ok","已同步");
   }else if(data.type==="muteAll"){
@@ -1610,7 +1657,9 @@ function guestOnData(data,via){
     receiveChat(data.msg);
   }else if(data.type==="reject"){
     if(data.targetSeat!==undefined&&(data.targetSeat!==me.seat||data.targetName!==me.name))return;
-    toast((data.reason||"無法加入，請換一個座位號碼")+"，即將回到首頁");
+    // seat taken by another device: the 回到剛剛的房間 record is stale
+    clearLastRoom();suppressSaveLast=true;
+    toast((data.reason||"座位已被別人坐了")+"，即將回到首頁");
     setTimeout(()=>leaveRoom(),2600);
   }
 }
