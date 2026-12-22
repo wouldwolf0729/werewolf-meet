@@ -121,11 +121,13 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   transform:rotate(-11deg);background:rgba(190,25,20,.10);opacity:.94;
   box-shadow:inset 0 0 0 2px rgba(255,80,70,.35),0 2px 10px rgba(0,0,0,.45);
   text-shadow:0 1px 3px rgba(0,0,0,.55)}
-/* one merged button row at the TOP (below room-code bar + big timer bar,
-   above the video): toolbar left, 計時/座位/控制 tabs right, one row
-   stretching full width on phone portrait/landscape and desktop alike */
-#buttonBar{display:flex;align-items:stretch;gap:6px;flex:0 0 62px;
-  background:var(--bg2);border-bottom:1px solid var(--line);padding:6px 8px;
+/* one merged button row at the BOTTOM (below the video): toolbar left,
+   計時/座位/控制 tabs right, one row stretching full width on phone
+   portrait/landscape and desktop alike */
+:root{--barH:62px}
+#buttonBar{display:flex;align-items:stretch;gap:6px;flex:0 0 var(--barH);
+  background:var(--bg2);border-top:1px solid var(--line);
+  padding:6px 8px calc(6px + env(safe-area-inset-bottom));
   overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #buttonBar::-webkit-scrollbar{display:none}
 #videoToolbar{flex:62 1 0;min-width:0;display:flex;justify-content:center;align-items:stretch;gap:6px}
@@ -138,7 +140,7 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #videoToolbar button.on span{color:#5c4a00}
 #videoToolbar button.leave{background:var(--red);color:#fff}
 #videoToolbar button.leave span{color:#ffe1e1}
-#chatPanel{position:absolute;right:10px;top:10px;z-index:8;width:min(340px,calc(100% - 20px));
+#chatPanel{position:absolute;right:10px;bottom:10px;z-index:8;width:min(340px,calc(100% - 20px));
   height:min(430px,70%);background:rgba(17,24,39,.97);border:1px solid var(--line);border-radius:16px;
   display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px #000c}
 #chatPanel .chat-head{display:flex;align-items:center;justify-content:space-between;
@@ -157,9 +159,9 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #nightOverlay .moon{font-size:72px}
 #nightOverlay .big{font-size:42px;font-weight:900;letter-spacing:6px}
 #nightOverlay .small-note{color:var(--muted);font-size:15px;line-height:1.7}
-/* timer bar stays visible; 計時/座位/控制 panels drop down from the top
-   button row as an overlay (limited height, scrolls, video not squeezed).
-   No right sidebar, no bottom button area on any screen. */
+/* timer bar stays visible at top; 計時/座位/控制 panels rise from the
+   bottom button row as an overlay (limited height, scrolls, video not
+   squeezed). No right sidebar on any screen. */
 #mobileBar{display:flex;align-items:center;gap:10px;flex:0 0 58px;
   background:var(--bg2);border-bottom:1px solid var(--line);padding:4px 14px}
 #mobileSpeaker{flex:1;min-width:0;font-size:17px;font-weight:700;
@@ -171,16 +173,15 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #tabbar button{flex:1 1 0;min-width:58px;font-size:16px;font-weight:700;border-radius:12px;
   white-space:nowrap;padding:4px 2px}
 #tabbar button.on{background:var(--accent);color:#1a1400}
-:root{--drawerTop:170px}
-#sidebar{position:fixed;left:0;right:0;top:var(--drawerTop);z-index:20;margin:0 auto;
-  width:min(760px,100%);max-height:min(72dvh,calc(100dvh - var(--drawerTop) - 8px));background:var(--bg2);
-  border-bottom:2px solid var(--line);border-radius:0 0 18px 18px;
-  transform:translateY(-115%);visibility:hidden;
+#sidebar{position:fixed;left:0;right:0;bottom:var(--barH);z-index:20;margin:0 auto;
+  width:min(760px,100%);max-height:min(72dvh,calc(100dvh - var(--barH) - 8px));background:var(--bg2);
+  border-top:2px solid var(--line);border-radius:18px 18px 0 0;
+  transform:translateY(115%);visibility:hidden;
   transition:transform .25s ease,visibility 0s linear .25s;
   overflow-y:auto;padding:10px 12px 14px;
   display:flex;flex-direction:column;gap:14px}
 #sidebar.open{transform:translateY(0);visibility:visible;transition:transform .25s ease;
-  box-shadow:0 12px 40px #000c}
+  box-shadow:0 -12px 40px #000c}
 #drawerClose{display:block;width:100%;padding:10px;font-weight:700;margin-bottom:2px}
 #sidebar .panel{display:none}
 #sidebar .panel.active{display:block}
@@ -232,7 +233,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 .seat-btns{display:flex;gap:6px;margin-top:7px}
 .seat-btns button{flex:1;padding:6px 2px;font-size:13px}
 
-#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:50;
+#toast{position:fixed;left:50%;bottom:calc(var(--barH) + 16px);transform:translateX(-50%);z-index:50;
   background:#000d;border:1px solid var(--line);color:var(--text);padding:11px 18px;
   border-radius:999px;font-size:15px;max-width:92vw;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
@@ -257,10 +258,10 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #mobileTime{font-size:44px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
   #mobileTime.warn{color:var(--red)}
   #videoWrap{flex:1}
-  :root{--drawerTop:158px}
+  :root{--barH:52px}
   /* all 10 buttons fit one row at 390px: small icon + tiny label, no overlap;
      narrower screens scroll the row sideways instead of wrapping */
-  #buttonBar{flex-basis:52px;gap:3px;padding:4px}
+  #buttonBar{gap:3px;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
   #videoToolbar{flex:0 0 auto;gap:3px}
   #videoToolbar button{min-width:33px;font-size:16px;padding:2px 0;border-radius:10px}
   #videoToolbar button span{font-size:8.5px;letter-spacing:-.5px}
@@ -284,30 +285,30 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   .vtile .avatar .circle{height:min(30cqw,58%)}
   .vtile.empty-tile .avatar .circle{font-size:15px}
   .vtile .hand-badge{font-size:19px;top:5px;right:5px}
-  #chatPanel{top:6px;right:6px}
+  #chatPanel{bottom:6px;right:6px}
   .vtile .dead-overlay{padding:6px}
   .vtile .dead-name{font-size:clamp(18px,16cqw,26px)}
   .vtile .dead-name.long{font-size:clamp(15px,12.5cqw,21px)}
   .vtile .dead-name.xlong{font-size:clamp(13px,10cqw,17px)}
   .vtile .dead-stamp{font-size:clamp(17px,11cqw,22px);border-width:4px;padding:0 9px 3px;letter-spacing:4px;text-indent:4px;right:3%;bottom:6%}
 }
-/* phone landscape: same top button row, compact bars, video scrolls */
+/* phone landscape: same bottom button row, compact bars, video scrolls */
 @media (max-height:520px) and (min-width:701px){
   #bigTime{font-size:48px}
   #topbar{height:42px;flex-basis:42px}
   #mobileBar{flex-basis:44px;padding:2px 12px}
   #mobileTime{font-size:30px}
   #mobileSpeaker{font-size:15px}
-  :root{--drawerTop:138px}
-  #buttonBar{flex-basis:52px;padding:4px 8px}
+  :root{--barH:52px}
+  #buttonBar{padding:4px 8px calc(4px + env(safe-area-inset-bottom))}
   #videoToolbar button{font-size:19px}
   #tabbar button{font-size:15px}
   #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
   #videoGrid{position:relative;inset:auto;min-height:100%;box-sizing:border-box}
-  #sidebar{max-height:min(88dvh,calc(100dvh - var(--drawerTop) - 8px))}
+  #sidebar{max-height:min(88dvh,calc(100dvh - var(--barH) - 8px))}
 }
-/* wide screens: the single top button row stretches across the full width
-   (toolbar ~62% + tabs ~38%); the drop-down panel spans the full row too. */
+/* wide screens: the single bottom button row stretches across the full width
+   (toolbar ~62% + tabs ~38%); the rising panel spans the full row too. */
 @media (min-width:900px){
   #sidebar{width:100%}
   #sidebar .panel{width:100%;max-width:900px;margin:0 auto}
@@ -376,22 +377,6 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     <div id="mobileTime">2:00</div>
   </div>
 
-  <div id="buttonBar">
-      <div id="videoToolbar">
-        <button type="button" id="micBtn" class="off" title="麥克風">🔇<span>麥克風</span></button>
-        <button type="button" id="camBtn" title="鏡頭">📷<span>鏡頭</span></button>
-        <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
-        <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
-        <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
-        <button type="button" id="fullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
-        <button type="button" id="leaveVideoBtn" class="leave" title="離開會議">📞<span>離開</span></button>
-      </div>
-    <div id="tabbar">
-      <button type="button" data-tab="timer">⏱ 計時</button>
-      <button type="button" data-tab="seats">🪑 座位</button>
-      <button type="button" data-tab="control">🎛 控制</button>
-    </div>
-  </div>
 
   <div id="main">
     <div id="videoWrap">
@@ -413,7 +398,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
 
     <div id="sidebar">
-      <button id="drawerClose" type="button">收起 ▴</button>
+      <button id="drawerClose" type="button">收起 ▾</button>
 
       <div class="panel active" data-panel="timer">
         <h3>⏱ 發言計時</h3>
@@ -481,6 +466,23 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
       </div>
+    </div>
+  </div>
+
+  <div id="buttonBar">
+      <div id="videoToolbar">
+        <button type="button" id="micBtn" class="off" title="麥克風">🔇<span>麥克風</span></button>
+        <button type="button" id="camBtn" title="鏡頭">📷<span>鏡頭</span></button>
+        <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
+        <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
+        <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
+        <button type="button" id="fullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
+        <button type="button" id="leaveVideoBtn" class="leave" title="離開會議">📞<span>離開</span></button>
+      </div>
+    <div id="tabbar">
+      <button type="button" data-tab="timer">⏱ 計時</button>
+      <button type="button" data-tab="seats">🪑 座位</button>
+      <button type="button" data-tab="control">🎛 控制</button>
     </div>
   </div>
 
@@ -722,7 +724,7 @@ $("copyCodeTop").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyCodeBtn").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyLinkBtn").onclick=()=>copyText(inviteLink(),"邀請連結已複製，傳給朋友就能加入");
 
-/* top button row: 計時/座位/控制 drop-down panels (tap again to close) */
+/* bottom button row: 計時/座位/控制 panels rise from bottom (tap again to close) */
 document.querySelectorAll("#tabbar button").forEach(b=>{
   b.onclick=()=>{
     const sb=$("sidebar"),tab=b.dataset.tab;
