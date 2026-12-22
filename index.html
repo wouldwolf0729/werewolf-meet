@@ -256,6 +256,10 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   border-radius:999px;font-size:15px;max-width:92vw;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
 #toast.show{opacity:1}
 
+
+/* phone-portrait bottom: 4 big buttons + pull-up menu (hidden elsewhere) */
+#menuBtn{display:none}
+#moreMenu{display:none}
 /* ---------- tablet ---------- */
 @media (max-width:1100px) and (min-width:701px){
   #bigTime{font-size:64px}
@@ -309,6 +313,31 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   .vtile .dead-name.long{font-size:clamp(15px,12.5cqw,21px)}
   .vtile .dead-name.xlong{font-size:clamp(13px,10cqw,17px)}
   .vtile .dead-stamp{font-size:clamp(17px,11cqw,22px);border-width:4px;padding:0 9px 3px;letter-spacing:4px;text-indent:4px;right:3%;bottom:6%}
+}
+
+/* ---------- phone portrait only: big bottom buttons + pull-up menu ---------- */
+@media (max-width:700px) and (orientation:portrait){
+  :root{--barH:68px}
+  #buttonBar{gap:8px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));overflow:visible}
+  #videoToolbar{flex:1 1 0;gap:8px}
+  #videoToolbar button{flex:1 1 0;min-width:0;font-size:23px;padding:4px 2px;border-radius:14px}
+  #videoToolbar button span{font-size:13px;letter-spacing:0}
+  #menuBtn{display:flex;flex:1 1 0;min-width:0;border-radius:14px;font-size:23px;padding:4px 2px;
+    flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.1}
+  #menuBtn span{font-size:13px;color:var(--muted);white-space:nowrap}
+  #menuBtn.on{background:var(--accent);color:#1a1400}
+  #menuBtn.on span{color:#5c4a00}
+  #tabbar{display:none}
+  /* menu sits in flow above the button bar: video shrinks, nothing is covered */
+  #moreMenu{display:none;flex:0 0 auto;background:var(--bg2);border-top:1px solid var(--line);
+    padding:10px;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  #moreMenu.open{display:grid}
+  #moreMenu button{min-height:62px;border-radius:14px;font-size:20px;font-weight:700;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;padding:6px 2px}
+  #moreMenu button span{font-size:14px;color:var(--muted);white-space:nowrap}
+  #moreMenu button.on{background:var(--accent);color:#1a1400}
+  #moreMenu button.on span{color:#5c4a00}
+  #moreMenu button[data-tab]{font-size:17px}
 }
 /* phone landscape: same bottom button row, compact bars, video scrolls */
 @media (max-height:520px) and (min-width:701px){
@@ -489,10 +518,13 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
   </div>
 
+  <div id="moreMenu" aria-label="更多功能選單"></div>
+
   <div id="buttonBar">
       <div id="videoToolbar">
         <button type="button" id="micBtn" class="off" title="麥克風">🔇<span>麥克風</span></button>
         <button type="button" id="camBtn" title="鏡頭">📷<span>鏡頭</span></button>
+        <button type="button" id="menuBtn" title="選單" aria-expanded="false">☰<span>選單 ▴</span></button>
         <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
         <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
         <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
@@ -766,11 +798,11 @@ $("copyCodeBtn").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyLinkBtn").onclick=()=>copyText(inviteLink(),"邀請連結已複製，傳給朋友就能加入");
 
 /* bottom button row: 計時/座位/控制 panels rise from bottom (tap again to close) */
-document.querySelectorAll("#tabbar button").forEach(b=>{
+document.querySelectorAll("[data-tab]").forEach(b=>{
   b.onclick=()=>{
     const sb=$("sidebar"),tab=b.dataset.tab;
     const already=sb.classList.contains("open")&&b.classList.contains("on");
-    document.querySelectorAll("#tabbar button").forEach(x=>x.classList.remove("on"));
+    document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("on"));
     document.querySelectorAll("#sidebar .panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===tab));
     if(already){sb.classList.remove("open");}
     else{b.classList.add("on");sb.classList.add("open");}
@@ -778,8 +810,59 @@ document.querySelectorAll("#tabbar button").forEach(b=>{
 });
 $("drawerClose").onclick=()=>{
   $("sidebar").classList.remove("open");
-  document.querySelectorAll("#tabbar button").forEach(x=>x.classList.remove("on"));
+  document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("on"));
 };
+
+/* phone portrait: bottom keeps only mic / camera / menu / leave as big
+   buttons; the rest move into a pull-up menu above the bar. Desktop and
+   phone landscape keep the original single row. */
+const portraitMQ=window.matchMedia("(max-width:700px) and (orientation:portrait)");
+function closeMoreMenu(){
+  $("moreMenu").classList.remove("open");
+  $("menuBtn").classList.remove("on");
+  $("menuBtn").setAttribute("aria-expanded","false");
+  if(me)renderVideo();
+}
+function arrangeBottomBar(){
+  const tb=$("videoToolbar"),menu=$("moreMenu"),tabs=$("tabbar");
+  const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn"),$("fullBtn")];
+  const tabBtns=[...document.querySelectorAll("[data-tab]")];
+  if(portraitMQ.matches){
+    // bottom row order: mic, camera, menu, leave (all big)
+    [$("micBtn"),$("camBtn"),$("menuBtn"),$("leaveVideoBtn")].forEach(b=>tb.appendChild(b));
+    secondary.forEach(b=>menu.appendChild(b));
+    tabBtns.forEach(b=>menu.appendChild(b));
+  }else{
+    closeMoreMenuSilent();
+    [$("micBtn"),$("camBtn"),...secondary,$("leaveVideoBtn")].forEach(b=>tb.appendChild(b));
+    tabBtns.forEach(b=>tabs.appendChild(b));
+  }
+  if(me)renderVideo();
+}
+function closeMoreMenuSilent(){
+  $("moreMenu").classList.remove("open");
+  $("menuBtn").classList.remove("on");
+  $("menuBtn").setAttribute("aria-expanded","false");
+}
+$("menuBtn").onclick=e=>{
+  e.stopPropagation();
+  const open=$("moreMenu").classList.toggle("open");
+  $("menuBtn").classList.toggle("on",open);
+  $("menuBtn").setAttribute("aria-expanded",open?"true":"false");
+  if(me)renderVideo(); // video area shrinks/grows with the menu, tiles reflow
+};
+document.addEventListener("click",e=>{
+  if(!$("moreMenu").classList.contains("open"))return;
+  if(e.target.closest("#moreMenu")||e.target.closest("#menuBtn"))return;
+  closeMoreMenu();
+});
+/* picking anything in the menu closes it (panels then rise from the bottom) */
+$("moreMenu").addEventListener("click",e=>{
+  if(e.target.closest("button"))setTimeout(closeMoreMenu,0);
+});
+if(portraitMQ.addEventListener)portraitMQ.addEventListener("change",arrangeBottomBar);
+window.addEventListener("orientationchange",()=>setTimeout(arrangeBottomBar,60));
+arrangeBottomBar();
 
 /* ---------------- custom video grid (lib-jitsi-meet) ---------------- */
 const SERVER_CONFIG={
@@ -1040,7 +1123,7 @@ function layoutGrid(tiles,shareTile){
     hostTiles.forEach(t=>{
       if(!t.el)return;
       t.el.style.height="";t.el.style.alignSelf="";
-      t.el.style.gridColumn=(cols-1)+" / span 2"; // centered top row
+      t.el.style.gridColumn="2 / span 2"; // one tile wide, horizontally centered (sub-cols 2-3 of 4)
       t.el.style.gridRow=row;
     });
     row+=hostRows;
