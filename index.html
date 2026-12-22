@@ -63,8 +63,8 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #videoGrid{position:absolute;inset:0;display:grid;gap:8px;padding:8px}
 .vtile{position:relative;background:#1c2739;border-radius:14px;overflow:hidden;min-width:0;min-height:0;
   border:3px solid transparent;container-type:inline-size}
-/* phone & desktop tiles share one 4:3 ratio (layoutGrid), so the same camera
-   crops identically and the person occupies the same proportion on both */
+/* desktop / phone-landscape tiles are long 16:9; phone portrait keeps the
+   settled 4:3 size (layoutGrid). Video cover-fills, never stretched. */
 .vtile.speaking{border-color:var(--green);box-shadow:0 0 0 2px rgba(34,197,94,.55)}
 .vtile.turn{border-color:var(--accent)}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
@@ -75,26 +75,22 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .avatar .circle{width:auto;height:min(88px,78%);height:min(30cqw,78%);aspect-ratio:1;border-radius:50%;
   background:var(--accent2);color:#fff;font-weight:900;font-size:42px;font-size:14cqw;
   display:flex;align-items:center;justify-content:center}
-.vtile .seat-badge{position:absolute;top:2cqw;left:2cqw;z-index:6;min-width:46px;min-width:15cqw;height:46px;height:15cqw;padding:0 5px;padding:0 1.6cqw;box-sizing:border-box;
-  border-radius:4px;font-weight:900;font-size:29px;font-size:9.5cqw;line-height:1;
+/* clean badge: square gold frame, dark brown-black ground, one faint
+   single-color gold magic-circle, clear 3D gold number dead-center */
+.vtile .seat-badge{position:absolute;top:2cqw;left:2cqw;z-index:6;min-width:46px;min-width:15cqw;height:46px;height:15cqw;padding:0;box-sizing:border-box;
+  border-radius:4px;font-weight:900;font-size:29px;font-size:9.5cqw;line-height:1;text-align:center;
   font-family:Georgia,"Times New Roman","Songti TC",serif;
   display:flex;align-items:center;justify-content:center;
   background:
-    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23ffd97a' stroke-width='1.4' opacity='0.75'><circle cx='50' cy='50' r='46'/><circle cx='50' cy='50' r='38'/><circle cx='50' cy='50' r='24'/><polygon points='50,6 88,72 12,72'/><polygon points='50,94 12,28 88,28'/><polygon points='50,14 82,50 50,86 18,50'/><path d='M50 4v92M4 50h92M17 17l66 66M83 17L17 83'/></g><g fill='%23ffe9a8'><circle cx='50' cy='6' r='2.4'/><circle cx='50' cy='94' r='2.4'/><circle cx='6' cy='50' r='2.4'/><circle cx='94' cy='50' r='2.4'/></g></svg>") center/118% 118% no-repeat,
-    radial-gradient(circle at 50% 48%,rgba(255,246,200,.95) 0%,rgba(255,190,80,.55) 16%,transparent 42%),
-    radial-gradient(circle at 18% 12%,rgba(255,64,64,.85),transparent 55%),
-    radial-gradient(circle at 86% 16%,rgba(168,85,247,.9),transparent 58%),
-    radial-gradient(circle at 14% 88%,rgba(59,130,246,.9),transparent 58%),
-    radial-gradient(circle at 88% 86%,rgba(34,197,94,.8),transparent 55%),
-    repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,220,140,.20) 0deg 2deg,transparent 2deg 15deg),
-    radial-gradient(circle at 50% 45%,#5b2a6e,#2a1230 58%,#12060f 100%);
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23d9a72e' stroke-width='1.3' opacity='0.30'><circle cx='50' cy='50' r='45'/><circle cx='50' cy='50' r='36'/><polygon points='50,8 86,71 14,71'/><polygon points='50,92 14,29 86,29'/></g></svg>") center/104% 104% no-repeat,
+    radial-gradient(circle at 50% 42%,#3a2a18 0%,#211608 58%,#120b04 100%);
   border:3px solid #d9a72e;
-  box-shadow:0 2px 9px #000d,inset 0 0 0 1px #fff2b0,inset 0 0 0 3px #7a5208,
-    inset 0 0 14px rgba(0,0,0,.75),inset 0 2px 3px rgba(255,240,190,.8)}
-.vtile .seat-badge .badge-num{background:linear-gradient(180deg,#fffbe8 0%,#ffefa8 26%,#ffd34d 48%,#c07f10 72%,#7a4d05 86%,#ffdf7e 100%);
+  box-shadow:0 2px 8px #000c,inset 0 0 0 1px #6e4d08,inset 0 0 10px rgba(0,0,0,.65)}
+.vtile .seat-badge .badge-num{display:block;margin:0 auto;text-align:center;line-height:1;
+  background:linear-gradient(180deg,#fffbe8 0%,#ffefa8 26%,#ffd34d 48%,#c07f10 72%,#7a4d05 86%,#ffdf7e 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent;
   -webkit-text-stroke:1px rgba(96,54,0,.55);
-  filter:drop-shadow(0 2px 1px rgba(0,0,0,.95)) drop-shadow(0 0 4px rgba(255,196,64,.65))}
+  filter:drop-shadow(0 2px 1px rgba(0,0,0,.95))}
 .vtile .seat-badge.wide{font-size:23px;font-size:7.6cqw;min-width:48px;min-width:16cqw}
 .vtile.empty-tile{background:#141b29;border-color:#232f47}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
@@ -221,14 +217,11 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 .seat.dead{opacity:.5;background:#131a29}
 .seat.dead .seat-name{text-decoration:line-through}
 .seat-top{display:flex;align-items:center;gap:8px;min-width:0}
-.badge{flex:0 0 auto;min-width:38px;height:38px;padding:0 6px;border-radius:5px;box-sizing:border-box;
-  background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23ffd97a' stroke-width='1.4' opacity='0.75'><circle cx='50' cy='50' r='46'/><circle cx='50' cy='50' r='38'/><circle cx='50' cy='50' r='24'/><polygon points='50,6 88,72 12,72'/><polygon points='50,94 12,28 88,28'/><polygon points='50,14 82,50 50,86 18,50'/><path d='M50 4v92M4 50h92M17 17l66 66M83 17L17 83'/></g><g fill='%23ffe9a8'><circle cx='50' cy='6' r='2.4'/><circle cx='50' cy='94' r='2.4'/><circle cx='6' cy='50' r='2.4'/><circle cx='94' cy='50' r='2.4'/></g></svg>") center/118% 118% no-repeat,
-    radial-gradient(circle at 20% 15%,rgba(255,64,64,.8),transparent 55%),
-    radial-gradient(circle at 85% 20%,rgba(168,85,247,.85),transparent 58%),
-    radial-gradient(circle at 15% 88%,rgba(59,130,246,.85),transparent 58%),
-    radial-gradient(circle at 50% 45%,#5b2a6e,#1c0a22 75%);
-  color:#ffe27a;text-shadow:0 2px 2px #000,0 0 5px rgba(255,196,64,.7);
-  border:2px solid #d9a72e;box-shadow:inset 0 0 0 1px #7a5208,inset 0 0 8px #000a;
+".badge{flex:0 0 auto;min-width:38px;height:38px;padding:0;border-radius:5px;box-sizing:border-box;
+  background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23d9a72e' stroke-width='1.3' opacity='0.30'><circle cx='50' cy='50' r='45'/><circle cx='50' cy='50' r='36'/><polygon points='50,8 86,71 14,71'/><polygon points='50,92 14,29 86,29'/></g></svg>") center/104% 104% no-repeat,
+    radial-gradient(circle at 50% 42%,#3a2a18,#120b04 78%);
+  color:#ffd34d;text-shadow:0 2px 2px #000;text-align:center;line-height:1;
+  border:2px solid #d9a72e;box-shadow:inset 0 0 0 1px #6e4d08,inset 0 0 8px #000a;
   font-family:Georgia,"Times New Roman",serif;font-weight:900;font-size:19px;
   display:flex;align-items:center;justify-content:center}
 .seat.speaking .badge{border-color:#ffe27a;box-shadow:0 0 0 2px rgba(245,197,66,.55),inset 0 0 8px #000a}
@@ -768,10 +761,9 @@ try{const q=+localStorage.getItem("werewolf-meet-quality");
 let localCamOff=false; // soft mute: keep the track, just disable it (no re-ask)
 function videoConstraints(){
   const h=videoQuality,w=Math.round(h*16/9);
-  // landscape capture on every device (width>height, 4:3 to match the
-  // tiles): phones held portrait get the same wide framing as desktop
-  // instead of a tall face-only crop; ideal only, never exact
-  return {video:{width:{ideal:w},height:{ideal:h},aspectRatio:{ideal:4/3},
+  // landscape long capture on every device (16:9, matching desktop tiles;
+  // phone-portrait 4:3 tiles cover-crop the center): ideal only, never exact
+  return {video:{width:{ideal:w},height:{ideal:h},aspectRatio:{ideal:16/9},
     frameRate:{ideal:30,max:30},facingMode:"user"}};
 }
 function sourceNameOf(p){
@@ -952,19 +944,20 @@ function layoutGrid(tiles,shareTile){
   const hostRows=Math.ceil(hostTiles.length/cols);
   const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
   const normalRows=hostRows+playerRows;
-  // unified 4:3 tiles on phone and desktop: same camera crops the same way,
-  // person occupies the same proportion of the tile on both.
-  // phone: 2 across, width-driven, scroll down. desktop: 4 across, shrink
-  // tile width if needed so all rows fit the height at exactly 4:3.
+  // phone portrait: settled 4:3 tiles, 2 across, width-driven, scroll down.
+  // desktop / phone landscape: long 16:9 tiles, 4 across (host row same
+  // ratio, centered); desktop shrinks tile width if needed so all rows
+  // fit the height at exactly 16:9.
+  const ratioW=phonePortrait?4:16, ratioH=phonePortrait?3:9;
   let tileW=(W-pad-(cols-1)*gap)/cols;
   const scrollLayout=phonePortrait||(W>700&&H<520);
   if(!scrollLayout){
     const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
     const availH=H-pad-shareH-Math.max(0,normalRows-1)*gap;
-    tileW=Math.min(tileW,(availH/Math.max(1,normalRows))*4/3);
+    tileW=Math.min(tileW,(availH/Math.max(1,normalRows))*ratioW/ratioH);
   }
   tileW=Math.max(56,tileW);
-  const rowH=tileW*3/4;
+  const rowH=tileW*ratioH/ratioW;
   const rowDefs=[];
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
   for(let i=0;i<hostRows;i++)rowDefs.push(rowH+"px");
