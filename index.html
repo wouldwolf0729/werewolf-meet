@@ -779,8 +779,17 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   let inRoomCode=null;
   try{inRoomCode=sessionStorage.getItem("werewolf-meet-in-room");}catch(e){}
   if(last&&inRoomCode===last.code&&(!room||room===last.code)){
-    if(last.role==="host"&&hr&&hr.code===last.code)resumeAsHost();
-    else returnAsGuest();
+    /* Defer until the whole script has run: enterRoom/renderAll/
+       startJitsi use let/const declared further down (participants,
+       videoGen, SERVER_CONFIG...). Calling them synchronously here
+       hits the temporal dead zone, throws, and kills the rest of the
+       script, leaving the room stuck on 「正在連接視訊…」forever.
+       The manual 「回到剛剛的房間」button never hit this because by
+       click time the script had finished. */
+    setTimeout(()=>{
+      if(last.role==="host"&&hr&&hr.code===last.code)resumeAsHost();
+      else returnAsGuest();
+    },0);
     return;
   }
   if(last&&last.role==="host"&&hr&&hr.code===last.code){
@@ -1400,7 +1409,7 @@ function loadLib(domain){
   libCache[domain]=new Promise((resolve,reject)=>{
     const s=document.createElement("script");
     s.src=SERVER_CONFIG[domain].lib;
-    const to=setTimeout(()=>reject(new Error("lib timeout")),15000);
+    const to=setTimeout(()=>{delete libCache[domain];reject(new Error("lib timeout"));},15000);
     s.onload=()=>{clearTimeout(to);
       if(window.JitsiMeetJS){libCache.loaded=true;resolve();}
       else reject(new Error("lib missing"));};
@@ -1434,12 +1443,27 @@ function videoFailed(domain,gen){
     if(me.role==="host"){state.server=other;hostChanged();}
     startJitsi(other);
   }else{
-    $("videoMsgText").innerHTML="兩台視訊伺服器都連不上。<br>請檢查網路後重新整理頁面，或稍後再試。";
+    $("videoMsgText").innerHTML="兩台視訊伺服器都連不上，8 秒後自動重試…<br>也可以檢查網路後重新整理頁面。";
     $("videoMsg").classList.remove("hidden");
+    setTimeout(()=>{
+      if(gen!==videoGen||!me||conferenceJoined)return;
+      failedServers={};
+      startJitsi((state&&state.server)||SERVERS[0]);
+    },8000);
   }
 }
-async function createLocalMedia(){
-  if(localTracks.audio||localTracks.video)return;
+let localMediaPromise=null;
+function createLocalMedia(){
+  if(localTracks.audio||localTracks.video)return Promise.resolve();
+  /* Share one in-flight request: if the join watchdog fails over to
+     the backup server while the camera/mic prompt is still pending,
+     the retry must await the same request instead of asking again. */
+  if(localMediaPromise)return localMediaPromise;
+  localMediaPromise=createLocalMediaOnce()
+    .finally(()=>{localMediaPromise=null;});
+  return localMediaPromise;
+}
+async function createLocalMediaOnce(){
   const opts={devices:["audio","video"],resolution:videoQuality,constraints:videoConstraints()};
   let tracks=[];
   try{tracks=await JitsiMeetJS.createLocalTracks(opts);}
@@ -1464,6 +1488,12 @@ async function startJitsi(domain){
   currentServer=domain;
   $("videoMsg").classList.remove("hidden");
   $("videoMsgText").innerHTML="正在連接視訊…";
+  /* Watchdog for the WHOLE attempt (lib load + camera/mic + connect +
+     conference join), not just the join step: any stage hanging
+     fails over to the backup server instead of spinning forever. */
+  const joinTimer=setTimeout(()=>{
+    if(gen===videoGen&&!conferenceJoined)videoFailed(domain,gen);
+  },25000);
   await teardownVideo(false);
   if(gen!==videoGen)return;
   syncLocalTile();
@@ -1486,7 +1516,6 @@ async function startJitsi(domain){
     if(cfg.focusUserJid)options.focusUserJid=cfg.focusUserJid;
     const conn=new JitsiMeetJS.JitsiConnection(null,null,options);
     jitsiConnection=conn;
-    const joinTimer=setTimeout(()=>{if(!conferenceJoined)videoFailed(domain,gen);},25000);
     conn.addEventListener(JitsiMeetJS.events.connection.CONNECTION_ESTABLISHED,()=>{
       if(gen!==videoGen)return;
       const conf=conn.initJitsiConference(jitsiRoom(me.code).toLowerCase(),
@@ -1503,11 +1532,16 @@ async function startJitsi(domain){
       clearTimeout(joinTimer);videoFailed(domain,gen);
     });
     conn.addEventListener(JitsiMeetJS.events.connection.CONNECTION_DISCONNECTED,()=>{
-      if(gen===videoGen&&conferenceJoined){
+      if(gen!==videoGen)return;
+      if(conferenceJoined){
         conferenceJoined=false;
         $("videoMsgText").innerHTML="視訊連線中斷，正在重新連接…";
         $("videoMsg").classList.remove("hidden");
         setTimeout(()=>{if(gen===videoGen)startJitsi(domain);},3000);
+      }else{
+        /* dropped before ever joining: fail over now, don't wait
+           for the watchdog */
+        clearTimeout(joinTimer);videoFailed(domain,gen);
       }
     });
     conn.connect();
