@@ -509,6 +509,7 @@ let me=null;            // {role,name,seat,code,mode}
 let state=null;         // host authoritative / guest copy
 let peer=null, hostConn=null, guestConns={}; // host: seat->conn
 let currentServer=null, audioMuted=true;
+let deadMuted=false, micBeforeDead=null; // out = auto-muted, revive restores
 let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
 let createMode=12, inviteMode=null;
@@ -1324,6 +1325,30 @@ function wireConference(conf,domain,gen,joinTimer){
     });
   }
 }
+function mySeatDead(){
+  if(!me||!state||me.seat<1)return false;
+  const occ=state.seats&&state.seats[me.seat];
+  return !!(occ&&occ.alive===false&&occ.name===me.name);
+}
+/* marked out -> mic auto-muted on own device and cannot be opened while
+   out; revived (cancel out / revive all) -> back to pre-out mic state */
+function enforceDeadMute(){
+  if(!me||!state)return;
+  if(mySeatDead()&&!deadMuted){
+    micBeforeDead=audioMuted;
+    deadMuted=true;audioMuted=true;
+    setRawEnabled(localTracks.audio,false);
+    publishMediaState();updateToolbar();
+    toast("你已出局，麥克風自動靜音");
+  }else if(!mySeatDead()&&deadMuted){
+    deadMuted=false;
+    audioMuted=micBeforeDead===null?true:micBeforeDead;
+    micBeforeDead=null;
+    if(trackAlive(localTracks.audio))setRawEnabled(localTracks.audio,!audioMuted);
+    publishMediaState();updateToolbar();
+    toast(audioMuted?"你已復活，麥克風維持靜音":"你已復活，麥克風恢復開啟");
+  }
+}
 async function muteSelf(){
   const was=audioMuted;
   audioMuted=true;
@@ -1366,6 +1391,7 @@ async function recreateTrack(kind){
   return nt;
 }
 async function toggleMic(){
+  if(deadMuted||mySeatDead()){toast("已出局，麥克風自動靜音中，復活後才能開");return;}
   if(micBusy)return;micBusy=true;
   try{
     const t=localTracks.audio;
@@ -1930,6 +1956,7 @@ function speakerText(){
 }
 function renderAll(){
   if(!me||!state)return;
+  enforceDeadMute();
   $("roomMeta").textContent=state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+
     (isMainHost()?"（主主持）":isCoHost()?"（共同主持）":"");
   $("speakerLabel").innerHTML=speakerText();
