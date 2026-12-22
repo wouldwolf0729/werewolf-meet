@@ -71,21 +71,37 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .avatar .circle{width:auto;height:min(88px,78%);aspect-ratio:1;border-radius:50%;
   background:var(--accent2);color:#fff;font-weight:900;font-size:42px;
   display:flex;align-items:center;justify-content:center}
-.vtile .seat-badge{position:absolute;top:6px;left:6px;z-index:6;min-width:44px;height:44px;padding:0 6px;
-  border-radius:5px;background:linear-gradient(160deg,#7a2d1e,#4a1710);color:#f5c542;font-weight:900;font-size:27px;line-height:1;
-  display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #000a,inset 0 0 0 1px #0008;
-  border:2px solid #d4a017;text-shadow:0 1px 2px #000}
+.vtile .seat-badge{position:absolute;top:6px;left:6px;z-index:6;min-width:46px;height:46px;padding:0 5px;
+  border-radius:5px;font-weight:900;font-size:29px;line-height:1;font-family:Georgia,"Times New Roman",serif;
+  display:flex;align-items:center;justify-content:center;
+  background:
+    radial-gradient(circle at 50% 50%,transparent 51%,rgba(255,216,130,.34) 53%,transparent 56%),
+    radial-gradient(circle at 50% 50%,transparent 32%,rgba(255,216,130,.2) 34%,transparent 37%),
+    repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,196,86,.14) 0deg 2deg,transparent 2deg 18deg),
+    radial-gradient(circle at 50% 40%,#93452a,#571d11 62%,#2b0d08 100%);
+  border:2px solid #e3b341;
+  box-shadow:0 2px 8px #000c,inset 0 0 0 1px #6b4a08,inset 0 0 10px #000a,inset 0 1px 0 #ffe9a8aa}
+.vtile .seat-badge .badge-num{background:linear-gradient(180deg,#fff8d6 0%,#ffe27a 32%,#f2b52c 58%,#9a6508 82%,#ffd968 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 1px rgba(0,0,0,.85)) drop-shadow(0 0 3px rgba(255,190,60,.35))}
+.vtile .seat-badge.wide{font-size:23px;min-width:48px}
+.vtile.empty-tile{background:#141b29;border-color:#232f47}
+.vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
 .vtile .hand-badge{position:absolute;top:8px;right:8px;z-index:4;font-size:30px;filter:drop-shadow(0 2px 4px #000)}
 .vtile .name-pill{position:absolute;left:8px;bottom:8px;z-index:4;max-width:calc(100% - 16px);
   background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vtile .dead-overlay{position:absolute;inset:0;z-index:5;background:rgba(8,10,16,.9);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:10px;text-align:center}
-.vtile .dead-name{font-size:clamp(20px,4vw,34px);font-weight:900;color:#fff;max-width:100%;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vtile .dead-stamp{color:#ff3b30;border:5px solid #ff3b30;border-radius:10px;padding:2px 20px 6px;
-  font-size:clamp(30px,6vw,52px);font-weight:900;letter-spacing:10px;text-indent:10px;
-  transform:rotate(-12deg);background:rgba(255,59,48,.08);box-shadow:inset 0 0 0 2px rgba(255,59,48,.35)}
+.vtile .dead-overlay{position:absolute;inset:0;z-index:5;
+  background:radial-gradient(circle at 50% 45%,rgba(40,44,54,.94),rgba(5,7,12,.97) 78%);
+  display:flex;align-items:center;justify-content:center;padding:10px;text-align:center}
+.vtile .dead-name{font-size:clamp(24px,4.6vw,46px);font-weight:900;color:#fff;max-width:94%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:2px;
+  text-shadow:0 3px 6px #000,0 0 14px rgba(255,255,255,.25);transform:translateY(-8%)}
+.vtile .dead-stamp{position:absolute;right:5%;bottom:9%;color:rgba(255,64,52,.94);
+  border:4px solid rgba(255,64,52,.9);border-radius:8px;padding:1px 14px 4px;
+  font-size:clamp(24px,4.2vw,44px);font-weight:900;letter-spacing:6px;text-indent:6px;line-height:1.15;
+  transform:rotate(-12deg);background:rgba(200,30,25,.13);
+  box-shadow:inset 0 0 0 2px rgba(255,64,52,.3);text-shadow:0 1px 2px rgba(0,0,0,.5)}
 #videoToolbar{flex:0 0 auto;display:flex;justify-content:center;align-items:center;gap:8px;
   padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--bg2);border-top:1px solid var(--line)}
 #videoToolbar button{min-width:56px;height:52px;border-radius:14px;font-size:21px;padding:4px 8px;
@@ -213,16 +229,16 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #nightOverlay .big{font-size:34px}
   #videoGrid{gap:6px;padding:6px}
   .vtile{border-radius:10px;border-width:2px}
-  .vtile .seat-badge{min-width:36px;height:36px;font-size:21px;top:5px;left:5px;border-radius:4px}
+  .vtile .seat-badge{min-width:38px;height:38px;font-size:24px;top:5px;left:5px;border-radius:4px}
+  .vtile .seat-badge.wide{font-size:19px;min-width:40px}
   .vtile .name-pill{font-size:13px;left:6px;bottom:6px;padding:3px 8px}
   .vtile .avatar .circle{font-size:32px}
   .vtile .hand-badge{font-size:24px}
   #videoToolbar{gap:5px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
   #videoToolbar button{min-width:0;flex:1;height:50px;font-size:20px;padding:3px 2px}
   #chatPanel{bottom:66px}
-  .vtile .dead-overlay{gap:5px}
-  .vtile .dead-name{font-size:16px}
-  .vtile .dead-stamp{font-size:25px;border-width:3px;padding:0 12px 3px;letter-spacing:6px;text-indent:6px}
+  .vtile .dead-name{font-size:clamp(18px,6vw,26px)}
+  .vtile .dead-stamp{font-size:21px;border-width:3px;padding:0 10px 3px;letter-spacing:4px;text-indent:4px;right:4%;bottom:8%}
 }
 /* phone landscape: sidebar layout, compact */
 @media (max-height:500px) and (min-width:701px){
@@ -607,21 +623,25 @@ function ensureStateSeat(n){
 }
 function tileList(){
   const tiles=[...participants.values()];
-  // placeholder tiles for seated players whose video has not connected yet
-  if(me&&state){
-    const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat!==null&&t.seat!==undefined).map(t=>t.seat));
-    for(let n=0;n<=state.mode;n++){
-      const occ=state.seats[n];
-      if(occ&&!presentSeats.has(n)){
-        tiles.push({id:"seat-"+n,kind:"camera",seat:n,name:occ.name,placeholder:true,
-          audioMuted:true,videoMuted:true,hand:!!occ.hand,el:placeholderEls.get(n)||null});
-      }
-    }
+  // fixed positions: every player seat always has a tile (empty slot if nobody there),
+  // so joining/leaving never moves or reorders the other tiles
+  const mode=(state&&state.mode)||(me&&me.mode)||12;
+  const seats=mergedSeats();
+  const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat!==null&&t.seat!==undefined).map(t=>t.seat));
+  if(seats[0]&&!presentSeats.has(0)){
+    tiles.push({id:"seat-0",kind:"camera",seat:0,name:seats[0].name,placeholder:true,
+      hand:!!seats[0].hand,audioMuted:true,videoMuted:true,el:placeholderEls.get(0)||null});
+  }
+  for(let n=1;n<=mode;n++){
+    if(presentSeats.has(n))continue;
+    const occ=seats[n];
+    tiles.push({id:"seat-"+n,kind:"camera",seat:n,name:occ?occ.name:"空位",placeholder:true,empty:!occ,
+      hand:!!(occ&&occ.hand),audioMuted:true,videoMuted:true,el:placeholderEls.get(n)||null});
   }
   tiles.sort((a,b)=>{
-    const sa=(a.seat===null||a.seat===undefined)?999:a.seat,sb=(b.seat===null||b.seat===undefined)?999:b.seat;
-    if(sa!==sb)return sa-sb;
-    if(a.kind!==b.kind)return a.kind==="camera"?-1:1;
+    const rank=t=>t.kind==="screen"?-1:(t.seat===0?0:(t.seat?t.seat:99));
+    const d=rank(a)-rank(b);
+    if(d)return d;
     return String(a.name).localeCompare(String(b.name));
   });
   return tiles;
@@ -631,7 +651,7 @@ function buildTile(p){
   el.className="vtile"+(p.kind==="screen"?" screen":"");
   el.dataset.pid=p.id;
   el.innerHTML='<div class="avatar"><div class="circle"></div></div>'+
-    '<div class="seat-badge"></div><div class="hand-badge hidden">✋</div>'+
+    '<div class="seat-badge"><span class="badge-num"></span></div><div class="hand-badge hidden">✋</div>'+
     '<div class="name-pill"></div>'+
     '<div class="dead-overlay hidden"><div class="dead-name"></div><div class="dead-stamp">淘汰</div></div>';
   p.el=el;
@@ -659,15 +679,21 @@ function layoutGrid(tiles,shareTile){
   const hostTile=normal.find(t=>t.seat===0&&t.kind==="camera")||null;
   const players=normal.filter(t=>t!==hostTile);
   // desktop/tablet landscape: players fixed 4 across; phone portrait 2; phone landscape 4
-  let cols=(W<=700&&H>=W)?2:4;
-  cols=Math.max(1,Math.min(cols,Math.max(1,players.length)));
+  const cols=(W<=700&&H>=W)?2:4; // fixed: host = 1/4 row desktop, 1/2 phone
   const sub=cols*2; // sub-columns so host row / short last row can be centered
   const playerRows=Math.max(players.length?1:0,Math.ceil(players.length/cols));
+  const gap=8,pad=16;
+  const tileW=(W-pad-(sub-1)*gap)/sub*2+gap;
+  const normalRows=(hostTile?1:0)+playerRows;
+  let rowH=Math.min(tileW*9/16,(H-pad-Math.max(0,normalRows-1)*gap)/Math.max(1,normalRows));
+  if(shareTile)rowH=Math.min(rowH,(H-pad-gap)*0.3);
+  rowH=Math.max(56,rowH);
   const rowDefs=[];
-  if(shareTile)rowDefs.push("2.2fr");
-  if(hostTile)rowDefs.push("1fr");
-  for(let i=0;i<playerRows;i++)rowDefs.push("1fr");
-  if(!rowDefs.length)rowDefs.push("1fr");
+  if(shareTile)rowDefs.push(Math.max(110,(H-pad-gap)*0.52)+"px");
+  if(hostTile)rowDefs.push(rowH+"px");
+  for(let i=0;i<playerRows;i++)rowDefs.push(rowH+"px");
+  if(!rowDefs.length)rowDefs.push(rowH+"px");
+  grid.style.alignContent="center";
   grid.style.gridTemplateColumns="repeat("+sub+",1fr)";
   grid.style.gridTemplateRows=rowDefs.join(" ");
   let row=1;
@@ -705,18 +731,23 @@ function renderVideo(){
     el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&p.kind==="camera"&&!dead);
     
     el.style.order=(shareTile&&p===shareTile)?"-1":"0";
-    el.querySelector(".seat-badge").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
+    const badgeEl=el.querySelector(".seat-badge");
+    badgeEl.querySelector(".badge-num").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
+    badgeEl.classList.toggle("wide",!!p.seat&&p.seat>=10);
+    el.classList.toggle("empty-tile",!!p.empty);
     el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
     const label=p.kind==="screen"
       ?displayName(p.seat,p.name)+" 的畫面"
       :((p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name);
-    el.querySelector(".name-pill").innerHTML=esc(label)+(p.audioMuted&&p.kind==="camera"?" 🔇":"");
+    const pill=el.querySelector(".name-pill");
+    pill.innerHTML=esc(label)+(p.audioMuted&&p.kind==="camera"&&!p.empty?" 🔇":"");
+    pill.style.display=(dead||p.empty)?"none":"";
     const showVideo=!!p.videoTrack&&!p.videoMuted;
     const v=el.querySelector("video");
     if(v)v.style.display=showVideo?"":"none";
     const avatar=el.querySelector(".avatar");
     avatar.style.display=showVideo?"none":"flex";
-    avatar.querySelector(".circle").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
+    avatar.querySelector(".circle").textContent=p.empty?"空位":(p.seat===0?"主":(p.seat?p.seat:"？"));
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
     if(dead)overlay.querySelector(".dead-name").textContent=p.name;
