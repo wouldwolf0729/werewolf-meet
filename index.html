@@ -299,7 +299,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
           <label for="serverSel">視訊伺服器（畫面卡住時才切換，切換會重新連接幾秒）</label>
           <select id="serverSel">
             <option value="fairmeeting.net">伺服器一（預設）</option>
-            <option value="framatalk.org">伺服器二（備用）</option>
+            <option value="jitsi.riot.im">伺服器二（備用）</option>
           </select>
         </div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
@@ -321,7 +321,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const SERVERS=["fairmeeting.net","framatalk.org"];
+const SERVERS=["fairmeeting.net","jitsi.riot.im"];
 let me=null;            // {role,name,seat,code,mode}
 let state=null;         // host authoritative / guest copy
 let peer=null, hostConn=null, guestConns={}; // host: seat->conn
@@ -459,7 +459,7 @@ async function startJitsi(domain){
   catch(e){
     failedServers[domain]=true;
     const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
-    if(other){toast("視訊伺服器連不上，自動切換備用伺服器");
+    if(other){toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
       if(me.role==="host"){state.server=other;hostChanged();}
       return startJitsi(other);}
     $("videoMsgText").textContent="視訊伺服器連不上，請檢查網路後重新整理頁面";
@@ -503,7 +503,7 @@ async function startJitsi(domain){
     if(joined||currentServer!==domain)return;
     failedServers[domain]=true;
     const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
-    if(other){toast("視訊伺服器連不上，自動切換備用伺服器");
+    if(other){toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
       if(me.role==="host"){state.server=other;hostChanged();}
       startJitsi(other);}
     else $("videoMsgText").textContent="視訊伺服器連不上，請檢查網路後重新整理頁面";
