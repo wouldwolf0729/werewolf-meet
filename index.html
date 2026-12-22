@@ -67,8 +67,8 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;
   padding:8px 14px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(2px)}
 #stageFullBtn:active{background:rgba(0,0,0,.8)}
-#videoWrap:fullscreen{background:#000}
-#videoWrap:-webkit-full-screen{background:#000}
+#room:fullscreen{background:var(--bg);height:100%}
+#room:-webkit-full-screen{background:var(--bg);height:100%}
 .vtile{position:relative;background:#1c2739;border-radius:14px;overflow:hidden;min-width:0;min-height:0;
   border:3px solid transparent;container-type:inline-size}
 /* desktop / phone-landscape tiles are long 16:9; phone portrait keeps the
@@ -251,6 +251,16 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 #leaveConfirm .sub{color:var(--muted);font-size:14px;margin-bottom:18px}
 #leaveConfirm .row{display:flex;gap:10px}
 #leaveConfirm .row button{flex:1;padding:13px;font-size:16px}
+/* aux-device chooser */
+#auxPrompt{position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.66);
+  display:flex;align-items:center;justify-content:center;padding:20px}
+#auxPrompt.hidden{display:none}
+#auxPrompt .box{background:var(--bg2);border:1px solid var(--line);border-radius:16px;
+  padding:24px 22px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px #000a}
+#auxPrompt .q{font-size:20px;font-weight:800;margin-bottom:6px}
+#auxPrompt .sub{color:var(--muted);font-size:14px;line-height:1.6;margin-bottom:16px}
+#auxPrompt .col{display:flex;flex-direction:column;gap:10px}
+#auxPrompt .col button{padding:15px;font-size:17px;font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(var(--barH) + 16px);transform:translateX(-50%);z-index:50;
   background:#000d;border:1px solid var(--line);color:var(--text);padding:11px 18px;
   border-radius:999px;font-size:15px;max-width:92vw;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -300,8 +310,9 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   .seat-name{font-size:14px}
   .seat-btns button{font-size:12px;padding:7px 1px}
   #nightOverlay .big{font-size:34px}
-  #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y}
   #videoGrid{position:relative;inset:auto;min-height:100%;box-sizing:border-box;gap:6px;padding:6px}
+  .vtile{touch-action:pan-y}
   .vtile{border-radius:10px;border-width:2px}
   .vtile .seat-badge{border-radius:4px;border-width:1.5px}
   .vtile .avatar .circle{height:min(30cqw,58%)}
@@ -340,7 +351,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #moreMenu button[data-tab]{font-size:17px}
 }
 /* phone landscape: same bottom button row, compact bars, video scrolls */
-@media (max-height:520px) and (min-width:701px){
+@media (orientation:landscape) and (max-height:520px){
   #bigTime{font-size:48px}
   #topbar{height:42px;flex-basis:42px}
   #mobileBar{flex-basis:44px;padding:2px 12px}
@@ -350,8 +361,9 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #buttonBar{padding:4px 8px calc(4px + env(safe-area-inset-bottom))}
   #videoToolbar button{font-size:19px}
   #tabbar button{font-size:15px}
-  #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+  #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y}
   #videoGrid{position:relative;inset:auto;min-height:100%;box-sizing:border-box}
+  .vtile{touch-action:pan-y}
   #sidebar{max-height:min(88dvh,calc(100dvh - var(--barH) - 8px))}
 }
 /* wide screens: the single bottom button row stretches across the full width
@@ -518,6 +530,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
   </div>
 
+  <div id="audioSink" style="display:none"></div>
   <div id="moreMenu" aria-label="更多功能選單"></div>
 
   <div id="buttonBar">
@@ -538,8 +551,6 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
   </div>
 
-</div>
-
 <div id="leaveConfirm" class="hidden">
   <div class="box">
     <div class="q">確認離開房間？</div>
@@ -550,7 +561,20 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
   </div>
 </div>
-<div id="toast"></div>
+<div id="auxPrompt" class="hidden">
+    <div class="box">
+      <div class="q">這個座位已經有一台裝置了</div>
+      <div class="sub">同暱稱、同座位已經在房間裡。這台要當副裝置嗎？人數只算一人，畫面用有鏡頭的那台。</div>
+      <div class="col">
+        <button type="button" id="auxMicBtn" class="primary">副裝置：只用麥克風（不開鏡頭）</button>
+        <button type="button" id="auxCamBtn" class="blue">副裝置：只用鏡頭（麥克風靜音）</button>
+        <button type="button" id="auxReplaceBtn">取代原裝置（原裝置離開）</button>
+        <button type="button" id="auxCancelBtn" class="ghost">取消，離開房間</button>
+      </div>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
 <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
 <script>if(!window.Peer)document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"><\/script>');</script>
 <script>
@@ -566,6 +590,10 @@ let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
 let createMode=12, inviteMode=null;
 let guestGotState=false, helloTimer=null, hostResumed=false;
+/* aux-device mode: same person, two devices, same nickname+seat.
+   auxMode: null=main device, "mic"=mic only (no camera), "cam"=camera only (mic forced muted) */
+const deviceId="d"+Date.now().toString(36)+Math.random().toString(36).slice(2,9);
+let auxMode=null, auxPromptOpen=false, prePromptMedia=null;
 const seenSyncIds=new Set();
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
@@ -581,7 +609,7 @@ function defaultState(mode,hostSeat,hostName){
   const seats={},hosts=[];
   if(hostSeat===0)hosts.push({name:hostName,online:true,hand:false,main:true});
   else seats[hostSeat]={name:hostName,alive:true,host:true,main:true,online:true};
-  return {mode:mode,server:SERVERS[0],seats:seats,hosts:hosts,media:{},speaker:null,direction:"forward",night:false,
+  return {mode:mode,server:SERVERS[0],seats:seats,hosts:hosts,media:{},devices:{},deviceMedia:{},speaker:null,direction:"forward",night:false,
     timer:{duration:120,remaining:120,running:false,endsAt:null,label:"一般發言",finished:false}};
 }
 function normalizeState(st){
@@ -589,6 +617,8 @@ function normalizeState(st){
   if(!st.seats)st.seats={};
   if(!Array.isArray(st.hosts))st.hosts=[];
   if(!st.media)st.media={};
+  if(!st.devices)st.devices={};
+  if(!st.deviceMedia)st.deviceMedia={};
   if(st.seats[0]){ // legacy single host seat -> hosts list
     if(!st.hosts.some(h=>h.name===st.seats[0].name))
       st.hosts.unshift({name:st.seats[0].name,online:st.seats[0].online!==false,hand:!!st.seats[0].hand,main:true});
@@ -602,6 +632,46 @@ function normalizeState(st){
   return st;
 }
 function mediaKey(seat,name){return seat+":"+name;}
+function deviceKey(seat,name){return seat+":"+name;}
+/* host-side registry of devices per seat+nickname (aux devices included) */
+function registerDevice(seat,name,id,aux,isMain){
+  if(!state||!id)return{others:[],list:[]};
+  normalizeState(state);
+  const key=deviceKey(seat,name);
+  let list=(state.devices[key]||[]).filter(d=>d&&d.id);
+  const others=list.filter(d=>d.id!==id&&d.online!==false);
+  let mine=list.find(d=>d.id===id);
+  if(!mine){mine={id:id};list.push(mine);}
+  mine.online=true;mine.aux=aux||null;mine.main=!!isMain||!!mine.main&&!aux;
+  if(aux)mine.main=false;
+  state.devices[key]=list;
+  refreshAuxFlags(seat,name);
+  return{others:others,list:list};
+}
+function refreshAuxFlags(seat,name){
+  const list=(state.devices&&state.devices[deviceKey(seat,name)])||[];
+  const online=list.filter(d=>d.online!==false);
+  const hasAux=online.length>1||online.some(d=>d.aux);
+  if(seat===0){const h=(state.hosts||[]).find(x=>x.name===name);if(h)h.auxDevices=hasAux;}
+  else if(state.seats[seat])state.seats[seat].auxDevices=hasAux;
+}
+function removeDevice(seat,name,id){
+  if(!state||!state.devices)return 0;
+  const key=deviceKey(seat,name);
+  let list=(state.devices[key]||[]).filter(d=>d.id!==id);
+  state.devices[key]=list;
+  if(state.deviceMedia)delete state.deviceMedia[id];
+  refreshAuxFlags(seat,name);
+  aggregateMedia(seat,name);
+  return list.filter(d=>d.online!==false).length;
+}
+function aggregateMedia(seat,name){
+  if(!state)return;
+  const vals=Object.values(state.deviceMedia||{}).filter(v=>v.seat===seat&&v.name===name);
+  if(!vals.length)return;
+  state.media[mediaKey(seat,name)]={
+    camOff:vals.every(v=>v.camOff), micOff:vals.every(v=>v.micOff)};
+}
 function isMainHost(){return !!me&&me.role==="host";}
 function isCoHost(){return !!me&&me.role==="guest"&&me.seat===0;}
 function canControl(){return isMainHost()||isCoHost();}
@@ -759,6 +829,7 @@ $("joinBtn").onclick=()=>{
 
 /* ---------------- room entry ---------------- */
 function enterRoom(){
+  if(me.role==="host"&&state)registerDevice(me.seat,me.name,deviceId,null,true);
   saveLastRoom();
   $("home").classList.add("hidden");$("room").classList.remove("hidden");
   $("roomCodeText").textContent=me.code;
@@ -782,7 +853,7 @@ function setSync(kind,text){
 function leaveRoom(){
   if(!suppressSaveLast)saveLastRoom(); // home shows 回到剛剛的房間
   suppressSaveLast=false;returningToLast=false;clearTimeout(returnTimer);
-  try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name});}catch(e){}
+  try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId});}catch(e){}
   clearInterval(helloTimer);
   videoGen++;
   teardownVideo(true).finally(()=>{location.href=location.pathname;});
@@ -793,6 +864,44 @@ $("leaveCancelBtn").onclick=()=>$("leaveConfirm").classList.add("hidden");
 $("leaveConfirm").onclick=e=>{if(e.target===$("leaveConfirm"))$("leaveConfirm").classList.add("hidden");};
 $("leaveConfirmBtn").onclick=()=>{$("leaveConfirm").classList.add("hidden");leaveRoom();};
 $("leaveTop").onclick=askLeave;$("leaveBtn").onclick=askLeave;
+/* aux-device chooser: second device with same nickname+seat */
+function showAuxPrompt(canReplace){
+  auxPromptOpen=true;
+  prePromptMedia={camOff:localCamOff,micOff:audioMuted};
+  localCamOff=true;audioMuted=true; // no echo / double camera while choosing
+  setRawEnabled(localTracks.video,false);setRawEnabled(localTracks.audio,false);
+  $("auxReplaceBtn").style.display=canReplace?"":"none";
+  $("auxPrompt").classList.remove("hidden");
+  syncLocalTile();
+}
+function chooseAux(mode){
+  auxPromptOpen=false;
+  $("auxPrompt").classList.add("hidden");
+  if(mode==="mic"){
+    auxMode="mic";localCamOff=true;audioMuted=true;
+    setRawEnabled(localTracks.video,false);setRawEnabled(localTracks.audio,false);
+    toast("這台是副裝置：只用麥克風，輪到發言再開麥");
+  }else if(mode==="cam"){
+    auxMode="cam";localCamOff=false;audioMuted=true;
+    setRawEnabled(localTracks.video,true);setRawEnabled(localTracks.audio,false);
+    toast("這台是副裝置：只用鏡頭，麥克風強制靜音");
+  }else{ // replace original device
+    auxMode=null;
+    localCamOff=prePromptMedia?prePromptMedia.camOff:false;
+    audioMuted=prePromptMedia?prePromptMedia.micOff:true;
+    setRawEnabled(localTracks.video,!localCamOff);
+    setRawEnabled(localTracks.audio,!audioMuted);
+    sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:"replace"});
+    toast("已取代原裝置，這台是主裝置");
+  }
+  prePromptMedia=null;
+  if(mode!=="replace")sendHello();
+  publishMediaState();syncLocalTile();
+}
+$("auxMicBtn").onclick=()=>chooseAux("mic");
+$("auxCamBtn").onclick=()=>chooseAux("cam");
+$("auxReplaceBtn").onclick=()=>chooseAux("replace");
+$("auxCancelBtn").onclick=()=>{auxPromptOpen=false;$("auxPrompt").classList.add("hidden");leaveRoom();};
 $("copyCodeTop").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyCodeBtn").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyLinkBtn").onclick=()=>copyText(inviteLink(),"邀請連結已複製，傳給朋友就能加入");
@@ -923,17 +1032,19 @@ function applyReceiverConstraints(){
 function publishMediaState(){
   if(!me||!state)return;
   const key=mediaKey(me.seat,me.name);
-  const val={camOff:localCamOff,micOff:audioMuted};
+  const val={camOff:localCamOff||auxMode==="mic",micOff:audioMuted||auxMode==="cam"};
   if(isMainHost()){
     normalizeState(state);
-    const old=state.media[key];
-    if(!old||old.camOff!==val.camOff||old.micOff!==val.micOff){
-      state.media[key]=val;hostChanged();
-    }
+    const old=state.media[key]&&Object.assign({},state.media[key]);
+    state.deviceMedia[deviceId]={seat:me.seat,name:me.name,camOff:val.camOff,micOff:val.micOff};
+    aggregateMedia(me.seat,me.name);
+    const now=state.media[key];
+    if(!old||!now||old.camOff!==now.camOff||old.micOff!==now.micOff)hostChanged();
   }else{
     if(!state.media)state.media={};
-    state.media[key]=val; // optimistic local render
-    sendSync({type:"mediaState",seat:me.seat,name:me.name,camOff:val.camOff,micOff:val.micOff});
+    if(!auxMode)state.media[key]=val; // aux device must not hide the main device
+    sendSync({type:"mediaState",seat:me.seat,name:me.name,deviceId:deviceId,
+      camOff:val.camOff,micOff:val.micOff});
     renderVideo();
   }
 }
@@ -975,9 +1086,9 @@ function mergedHosts(){ // every 主持位 person: main host + co-hosts who join
   const add=(h,fromVideo)=>{
     if(!h||!h.name)return;
     let e=byName.get(h.name);
-    if(!e){e={name:h.name,online:!!h.online,hand:!!h.hand,main:!!h.main,fromVideo:!!fromVideo};
+    if(!e){e={name:h.name,online:!!h.online,hand:!!h.hand,main:!!h.main,auxDevices:!!h.auxDevices,fromVideo:!!fromVideo};
       byName.set(h.name,e);out.push(e);}
-    else{e.online=e.online||!!h.online;e.hand=e.hand||!!h.hand;e.main=e.main||!!h.main;}
+    else{e.online=e.online||!!h.online;e.hand=e.hand||!!h.hand;e.main=e.main||!!h.main;e.auxDevices=e.auxDevices||!!h.auxDevices;}
   };
   if(state)(state.hosts||[]).forEach(h=>add(h,false));
   participants.forEach(p=>{
@@ -1001,13 +1112,23 @@ function tileList(){
   let tiles=[...participants.values()];
   // single host seat: hide extra seat-0 camera tiles (e.g. rejected joiner)
   const regHost=(state&&state.hosts&&state.hosts[0])?state.hosts[0].name:null;
-  let hostTileSeen=false;
   tiles=tiles.filter(t=>{
     if(t.kind!=="camera"||t.seat!==0)return true;
     if(regHost&&t.name!==regHost)return false;
-    if(hostTileSeen)return false;
-    hostTileSeen=true;return true;
+    return true; // same-name aux host devices deduped below (camera one shown)
   });
+  // aux devices: one tile per seat, prefer the device whose camera is on
+  {
+    const best=new Map(),keep=new Set();
+    tiles.forEach(t=>{
+      if(t.kind!=="camera"||t.seat===null||t.seat===undefined){keep.add(t);return;}
+      const score=(t.videoTrack&&!t.videoMuted?4:t.videoTrack?2:0)+(t.placeholder?0:1)+(t.isLocal?0.5:0);
+      const cur=best.get(t.seat);
+      if(!cur||score>cur.score)best.set(t.seat,{t:t,score:score});
+    });
+    best.forEach(v=>keep.add(v.t));
+    tiles=tiles.filter(t=>keep.has(t));
+  }
   // fixed positions: every player seat always has a tile (empty slot if nobody there),
   // so joining/leaving never moves or reorders the other tiles
   const mode=(state&&state.mode)||(me&&me.mode)||12;
@@ -1067,10 +1188,13 @@ function attachVideo(p){
   try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
 }
 function attachAudio(p){
-  if(!p.el||!p.audioTrack||p.isLocal)return;
-  let a=p.el.querySelector("audio");
-  if(!a){a=document.createElement("audio");a.autoplay=true;p.el.appendChild(a);}
-  try{p.audioTrack.attach(a);}catch(e){}
+  if(!p.audioTrack||p.isLocal)return;
+  // audio lives in a hidden sink, not the tile: an aux mic-only device
+  // whose tile is not shown must still be heard
+  if(!p.audioEl){p.audioEl=document.createElement("audio");p.audioEl.autoplay=true;
+    const sink=$("audioSink");if(sink)sink.appendChild(p.audioEl);}
+  try{p.audioTrack.attach(p.audioEl);}catch(e){}
+  try{const pr=p.audioEl.play&&p.audioEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
 }
 function layoutGrid(tiles,shareTile){
   const grid=$("videoGrid"),stage=$("videoStage");
@@ -1082,7 +1206,7 @@ function layoutGrid(tiles,shareTile){
   const phonePortrait=(W<=700&&H>=W);
   const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
   const ratioW=phonePortrait?4:16, ratioH=phonePortrait?3:9;
-  const scrollLayout=phonePortrait||(W>700&&H<520);
+  const scrollLayout=phonePortrait||(W>H&&H<520); // phone landscape scrolls up/down too
   let cols,playerRows,hostRows,tileW;
   if(phonePortrait){
     // phone portrait unchanged: host alone on top row, players 2 across
@@ -1117,6 +1241,10 @@ function layoutGrid(tiles,shareTile){
   grid.style.justifyContent="center";
   grid.style.gridTemplateColumns="repeat("+sub+","+((tileW-gap)/2)+"px)";
   grid.style.gridTemplateRows=rowDefs.join(" ");
+  if(scrollLayout){
+    const totalH=pad+rowDefs.reduce((a,r)=>a+parseFloat(r),0)+gap*Math.max(0,rowDefs.length-1);
+    grid.style.height=Math.max(totalH,H)+"px"; // taller than stage = swipe to scroll
+  }else grid.style.height="";
   let row=1;
   if(shareTile&&shareTile.el){shareTile.el.style.gridColumn="1 / -1";shareTile.el.style.gridRow=row++;}
   if(phonePortrait){
@@ -1168,7 +1296,8 @@ function renderVideo(){
     const media=(state&&state.media)?state.media[mediaKey(p.seat,p.name)]:null;
     const dead=!!(p.seat>=1&&occ&&occ.alive===false);
     const hand=!!(p.hand||(occ&&occ.hand));
-    el.classList.toggle("speaking",!!dominantSpeakerId&&p.id===dominantSpeakerId&&!dead);
+    const domP=dominantSpeakerId?participants.get(dominantSpeakerId):null;
+    el.classList.toggle("speaking",!!domP&&(domP.id===p.id||(domP.seat===p.seat&&domP.name===p.name))&&!dead);
     el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&p.kind==="camera"&&!dead);
     
     el.style.order=(shareTile&&p===shareTile)?"-1":"0";
@@ -1287,9 +1416,9 @@ async function createLocalMedia(){
   // keep both tracks alive; mic starts soft-muted so opening it later
   // never asks for permission again
   try{const raw=localTracks.audio&&localTracks.audio.getTrack();
-    if(raw)raw.enabled=false;}catch(e){}
+    if(raw)raw.enabled=!audioMuted&&auxMode!=="cam";}catch(e){}
   try{const raw=localTracks.video&&localTracks.video.getTrack();
-    if(raw)raw.enabled=!localCamOff;}catch(e){}
+    if(raw)raw.enabled=!localCamOff&&auxMode!=="mic";}catch(e){}
 }
 async function startJitsi(domain){
   const gen=++videoGen;
@@ -1389,7 +1518,8 @@ function wireConference(conf,domain,gen,joinTimer){
     const p=ensureParticipant(isScreen?ownerId+"-screen":ownerId,display,false,isScreen?"screen":"camera");
     if(track.getType()==="audio"){p.audioTrack=track;p.audioMuted=track.isMuted();}
     else{p.videoTrack=track;p.videoMuted=track.isMuted();}
-    if(p.el){attachVideo(p);attachAudio(p);}
+    if(p.el)attachVideo(p);
+    attachAudio(p);
     renderVideo();applyReceiverConstraints();
   });
   conf.on(E.TRACK_REMOVED,track=>{
@@ -1449,7 +1579,7 @@ function enforceDeadMute(){
     toast("你已出局，麥克風自動靜音");
   }else if(!mySeatDead()&&deadMuted){
     deadMuted=false;
-    audioMuted=micBeforeDead===null?true:micBeforeDead;
+    audioMuted=auxMode==="cam"?true:(micBeforeDead===null?true:micBeforeDead);
     micBeforeDead=null;
     if(trackAlive(localTracks.audio))setRawEnabled(localTracks.audio,!audioMuted);
     publishMediaState();updateToolbar();
@@ -1498,6 +1628,7 @@ async function recreateTrack(kind){
   return nt;
 }
 async function toggleMic(){
+  if(auxMode==="cam"){toast("這台是副裝置（只用鏡頭），麥克風強制靜音");return;}
   if(deadMuted||mySeatDead()){toast("已出局，麥克風自動靜音中，復活後才能開");return;}
   if(micBusy)return;micBusy=true;
   try{
@@ -1515,6 +1646,7 @@ async function toggleMic(){
   }finally{micBusy=false;syncLocalTile();}
 }
 async function toggleCamera(){
+  if(auxMode==="mic"){toast("這台是副裝置（只用麥克風），不開鏡頭");return;}
   if(camBusy)return;camBusy=true;
   try{
     const t=localTracks.video;
@@ -1614,7 +1746,7 @@ function syncFullBtns(){
   });
 }
 function toggleFullscreen(){
-  const wrap=$("videoWrap");
+  const wrap=$("room"); // whole room: timer bar + video + bottom buttons/menu stay visible
   if(fsElement()){
     const exit=document.exitFullscreen||document.webkitExitFullscreen;
     if(exit)Promise.resolve(exit.call(document)).catch(()=>{});
@@ -1708,7 +1840,7 @@ function handleSync(data,via,conn){
 }
 function sendHello(){
   if(!me||me.role!=="guest")return;
-  sendSync({type:"hello",name:me.name,seat:me.seat});
+  sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:auxMode||undefined});
 }
 function startHelloRetry(){
   clearInterval(helloTimer);
@@ -1776,10 +1908,17 @@ function startHostPeer(){
       if(key&&guestConns[key]===conn){
         delete guestConns[key];
         normalizeState(state);
-        if(typeof key==="string"&&key.indexOf("host:")===0){
-          const h=state.hosts.find(x=>x.name===key.slice(5));
-          if(h)h.online=false;
-        }else if(state.seats[key])state.seats[key].online=false;
+        if(conn._seat!==undefined&&conn._name){
+          const list=(state.devices[deviceKey(conn._seat,conn._name)]||[]);
+          const d=list.find(x=>x.id===conn._deviceId);
+          if(d)d.online=false;
+          const stillOnline=list.some(x=>x.online!==false);
+          if(!stillOnline){
+            if(conn._seat===0){const h=state.hosts.find(x=>x.name===conn._name);if(h&&!h.main)h.online=false;}
+            else if(state.seats[conn._seat]&&!state.seats[conn._seat].host)state.seats[conn._seat].online=false;
+          }
+          refreshAuxFlags(conn._seat,conn._name);
+        }
         hostChanged();
       }
     });
@@ -1878,7 +2017,18 @@ function hostOnData(conn,data,via){
       const isNew=!h||h.online===false;
       if(!h){h={name:name,online:true,hand:false,main:false};state.hosts.push(h);}
       h.online=true;
-      if(conn){conn._key="host:"+name;guestConns["host:"+name]=conn;}
+      const devId=String(data.deviceId||"");
+      const reg=registerDevice(0,name,devId,data.aux==="replace"?null:data.aux,false);
+      if(conn){conn._key="host:"+name+":"+devId;conn._seat=0;conn._name=name;conn._deviceId=devId;
+        guestConns[conn._key]=conn;}
+      if(data.aux==="replace"&&reg.others.length&&!h.main){
+        reg.others.forEach(d=>sendSync({type:"replaceNotice",targetDevice:d.id}));
+        state.devices[deviceKey(0,name)]=reg.list.filter(d=>d.id===devId);
+        refreshAuxFlags(0,name);
+      }else if(reg.others.length&&!data.aux){
+        sendSync({type:"auxPrompt",targetDevice:devId,canReplace:!h.main});
+        try{if(conn)conn.send({type:"auxPrompt",targetDevice:devId,canReplace:!h.main});}catch(e){}
+      }
       hostChanged();
       if(isNew)toast("主持｜"+name+" 加入了");
       return;
@@ -1891,8 +2041,22 @@ function hostOnData(conn,data,via){
       return;
     }
     const isNew=!occ||occ.name!==name||occ.online===false;
-    if(conn){conn._key=seat;guestConns[seat]=conn;}
-    state.seats[seat]={name:name,alive:occ?occ.alive!==false:true,host:false,online:true,hand:occ?!!occ.hand:false};
+    const devId=String(data.deviceId||"");
+    const reg=registerDevice(seat,name,devId,data.aux==="replace"?null:data.aux,false);
+    if(conn){conn._key=seat+":"+devId;conn._seat=seat;conn._name=name;conn._deviceId=devId;
+      guestConns[conn._key]=conn;}
+    state.seats[seat]={name:name,alive:occ?occ.alive!==false:true,host:!!(occ&&occ.host),
+      main:!!(occ&&occ.main),online:true,hand:occ?!!occ.hand:false,
+      auxDevices:!!(occ&&occ.auxDevices)};
+    refreshAuxFlags(seat,name);
+    if(data.aux==="replace"&&reg.others.length&&!(occ&&occ.main)){
+      reg.others.forEach(d=>sendSync({type:"replaceNotice",targetDevice:d.id}));
+      state.devices[deviceKey(seat,name)]=reg.list.filter(d=>d.id===devId);
+      refreshAuxFlags(seat,name);
+    }else if(reg.others.length&&!data.aux){
+      sendSync({type:"auxPrompt",targetDevice:devId,canReplace:!(occ&&occ.main)});
+      try{if(conn)conn.send({type:"auxPrompt",targetDevice:devId,canReplace:!(occ&&occ.main)});}catch(e){}
+    }
     hostChanged();
     if(isNew)toast(seat+"號｜"+name+" 加入了");
   }else if(data.type==="control"){
@@ -1901,7 +2065,10 @@ function hostOnData(conn,data,via){
   }else if(data.type==="mediaState"){
     const seat=+data.seat,name=String(data.name||"").slice(0,16);
     if(name&&seat>=0&&seat<=state.mode){
-      state.media[mediaKey(seat,name)]={camOff:!!data.camOff,micOff:!!data.micOff};
+      if(data.deviceId)state.deviceMedia[String(data.deviceId)]=
+        {seat:seat,name:name,camOff:!!data.camOff,micOff:!!data.micOff};
+      else state.media[mediaKey(seat,name)]={camOff:!!data.camOff,micOff:!!data.micOff};
+      aggregateMedia(seat,name);
       hostChanged();
     }
   }else if(data.type==="hand"){
@@ -1917,12 +2084,15 @@ function hostOnData(conn,data,via){
     }
   }else if(data.type==="leave"){
     const seat=+data.seat,name=String(data.name||"");
-    if(seat===0){
-      if(conn&&guestConns["host:"+name]===conn)delete guestConns["host:"+name];
+    const devId=String(data.deviceId||"");
+    const remaining=devId?removeDevice(seat,name,devId):0;
+    if(conn&&conn._key&&guestConns[conn._key]===conn)delete guestConns[conn._key];
+    if(remaining>0){
+      // aux/main device left but another device of same person stays: seat stays
+    }else if(seat===0){
       state.hosts=state.hosts.filter(h=>h.main||h.name!==name);
       delete state.media[mediaKey(0,name)];
     }else{
-      if(conn&&guestConns[seat]===conn)delete guestConns[seat];
       if(state.seats[seat]&&!state.seats[seat].host)delete state.seats[seat];
       if(state.speaker===seat)state.speaker=null;
     }
@@ -1937,6 +2107,14 @@ function guestOnData(data,via){
     returningToLast=false;clearTimeout(returnTimer);
     applyRemoteState(data.state);
     setSync("ok","已同步");
+  }else if(data.type==="auxPrompt"){
+    if(data.targetDevice===deviceId&&!auxMode&&!auxPromptOpen)showAuxPrompt(data.canReplace!==false);
+  }else if(data.type==="replaceNotice"){
+    if(data.targetDevice===deviceId){
+      suppressSaveLast=true;
+      toast("你已被另一台裝置取代，即將離開房間");
+      setTimeout(()=>leaveRoom(),1200);
+    }
   }else if(data.type==="muteAll"){
     muteSelf();
   }else if(data.type==="chat"){
@@ -2088,7 +2266,7 @@ function renderSeats(){
     const div=document.createElement("div");
     div.className="seat";
     div.style.gridColumn="1 / -1";
-    const status=h.online===false?"連線中斷":(h.main?"主主持（法官）":"共同主持（法官）");
+    const status=(h.online===false?"連線中斷":(h.main?"主主持（法官）":"共同主持（法官）"))+(h.auxDevices?"・含副裝置":"");
     div.innerHTML='<div class="seat-top"><div class="badge">主</div>'+
       '<div class="seat-name">'+esc(h.name)+'</div></div>'+
       '<div class="seat-status">主持位・'+status+'</div>';
@@ -2103,7 +2281,7 @@ function renderSeats(){
     if(!occ)status="空位";
     else if(occ.alive===false)status="已出局";
     else if(state.speaker===n)status="發言中";
-    else status=occ.online===false?"連線中斷":(occ.host?"主持人":"存活");
+    else status=(occ.online===false?"連線中斷":(occ.host?"主持人":"存活"))+(occ.auxDevices?"・含副裝置":"");
     div.innerHTML='<div class="seat-top"><div class="badge">'+n+'</div>'+
       '<div class="seat-name">'+(occ?esc(occ.name):"空位")+'</div></div>'+
       '<div class="seat-status">'+n+'號・'+status+'</div>';
