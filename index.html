@@ -71,9 +71,10 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .avatar .circle{width:auto;height:min(88px,78%);aspect-ratio:1;border-radius:50%;
   background:var(--accent2);color:#fff;font-weight:900;font-size:42px;
   display:flex;align-items:center;justify-content:center}
-.vtile .seat-badge{position:absolute;top:8px;left:8px;z-index:6;min-width:46px;height:46px;padding:0 8px;
-  border-radius:50%;background:var(--accent);color:#1a1400;font-weight:900;font-size:26px;line-height:1;
-  display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #000a;border:2px solid #0006}
+.vtile .seat-badge{position:absolute;top:6px;left:6px;z-index:6;min-width:44px;height:44px;padding:0 6px;
+  border-radius:5px;background:linear-gradient(160deg,#7a2d1e,#4a1710);color:#f5c542;font-weight:900;font-size:27px;line-height:1;
+  display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px #000a,inset 0 0 0 1px #0008;
+  border:2px solid #d4a017;text-shadow:0 1px 2px #000}
 .vtile .hand-badge{position:absolute;top:8px;right:8px;z-index:4;font-size:30px;filter:drop-shadow(0 2px 4px #000)}
 .vtile .name-pill{position:absolute;left:8px;bottom:8px;z-index:4;max-width:calc(100% - 16px);
   background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;
@@ -212,7 +213,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #nightOverlay .big{font-size:34px}
   #videoGrid{gap:6px;padding:6px}
   .vtile{border-radius:10px;border-width:2px}
-  .vtile .seat-badge{min-width:38px;height:38px;font-size:21px;top:6px;left:6px}
+  .vtile .seat-badge{min-width:36px;height:36px;font-size:21px;top:5px;left:5px;border-radius:4px}
   .vtile .name-pill{font-size:13px;left:6px;bottom:6px;padding:3px 8px}
   .vtile .avatar .circle{font-size:32px}
   .vtile .hand-badge{font-size:24px}
@@ -237,6 +238,9 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 <div id="home">
   <h1>🐺 狼人殺視訊</h1>
   <p class="sub">狼人殺專用視訊房間：號碼座位＋發言計時＋主持人控制<br>傳連結、輸入房間碼就能加入，不用下載 App、不用帳號</p>
+  <div id="resumeHostWrap" class="hidden" style="max-width:920px;margin:0 auto 16px">
+    <button class="primary big-btn" id="resumeHostBtn" type="button" style="width:100%"></button>
+  </div>
   <div class="home-grid">
     <div class="card">
       <h2>建立房間（主持人）</h2>
@@ -402,12 +406,14 @@ let currentServer=null, audioMuted=true;
 let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
 let createMode=12, inviteMode=null;
+let guestGotState=false, helloTimer=null;
+const seenSyncIds=new Set();
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
   clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2600);}
 function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function fmt(sec){sec=Math.max(0,Math.ceil(sec));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
-function displayName(seat,name){return seat+"號｜"+name;}
+function displayName(seat,name){return seat===0?"主持｜"+name:seat+"號｜"+name;}
 function makeCode(){const chars="ABCDEFGHJKMNPQRSTUVWXYZ23456789";let s="";
   const buf=new Uint32Array(8);crypto.getRandomValues(buf);
   for(let i=0;i<8;i++)s+=chars[buf[i]%chars.length];return s;}
@@ -419,6 +425,16 @@ function defaultState(mode,hostSeat,hostName){
     timer:{duration:120,remaining:120,running:false,endsAt:null,label:"一般發言",finished:false}};
 }
 function inviteLink(){return location.origin+location.pathname+"?room="+me.code+"&mode="+state.mode;}
+function saveHostRoom(){
+  if(!me||me.role!=="host"||!state)return;
+  try{localStorage.setItem("werewolf-meet-host",JSON.stringify(
+    {code:me.code,mode:state.mode,seat:me.seat,name:me.name,state:state,savedAt:Date.now()}));}catch(e){}
+}
+function loadHostRoom(){
+  try{const r=JSON.parse(localStorage.getItem("werewolf-meet-host")||"null");
+    if(r&&r.code&&r.name&&(r.mode===10||r.mode===12)&&r.seat>=0&&r.seat<=r.mode)return r;}catch(e){}
+  return null;
+}
 async function copyText(text,msg){
   try{await navigator.clipboard.writeText(text);toast(msg);}
   catch(e){const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);
@@ -426,17 +442,19 @@ async function copyText(text,msg){
 }
 
 /* ---------------- home ---------------- */
-function fillSeatOptions(sel,max,keep){
+function fillSeatOptions(sel,max,keep,includeHost){
   const cur=keep?sel.value:"";sel.innerHTML="";
+  if(includeHost){const o=document.createElement("option");o.value=0;o.textContent="主持位（法官，不占號碼）";sel.appendChild(o);}
   for(let i=1;i<=max;i++){const o=document.createElement("option");o.value=i;o.textContent=i+" 號";sel.appendChild(o);}
-  if(cur&&+cur<=max)sel.value=cur;
+  if(cur!==""&&+cur<=max)sel.value=cur;
+  else if(includeHost)sel.value="0";
 }
 function setCreateMode(m){createMode=m;
   $("mode10").classList.toggle("on",m===10);$("mode12").classList.toggle("on",m===12);
-  fillSeatOptions($("hostSeat"),m,true);}
+  fillSeatOptions($("hostSeat"),m,true,true);}
 $("mode10").onclick=()=>setCreateMode(10);
 $("mode12").onclick=()=>setCreateMode(12);
-fillSeatOptions($("hostSeat"),12);fillSeatOptions($("joinSeat"),12);
+fillSeatOptions($("hostSeat"),12,false,true);fillSeatOptions($("joinSeat"),12);
 (function initFromUrl(){
   const q=new URLSearchParams(location.search);
   const room=(q.get("room")||"").toUpperCase().trim();
@@ -445,6 +463,26 @@ fillSeatOptions($("hostSeat"),12);fillSeatOptions($("joinSeat"),12);
   if(room){$("joinCode").value=room;$("joinName").focus();}
   const saved=localStorage.getItem("werewolf-meet-name");
   if(saved){$("hostName").value=saved;$("joinName").value=saved;}
+  const hr=loadHostRoom();
+  if(hr){
+    $("resumeHostWrap").classList.remove("hidden");
+    $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
+    $("resumeHostBtn").onclick=()=>{
+      me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode};
+      state=(hr.state&&hr.state.seats)?hr.state:defaultState(hr.mode,hr.seat,hr.name);
+      state.mode=hr.mode;
+      if(!SERVERS.includes(state.server))state.server=SERVERS[0];
+      Object.keys(state.seats).forEach(k=>{state.seats[k].online=false;});
+      state.seats[hr.seat]={name:hr.name,alive:state.seats[hr.seat]?state.seats[hr.seat].alive!==false:true,host:true,online:true};
+      if(state.timer&&state.timer.running){
+        state.timer.remaining=Math.max(0,((state.timer.endsAt||Date.now())-Date.now())/1000);
+        state.timer.running=false;state.timer.endsAt=null;
+      }
+      localStorage.setItem("werewolf-meet-name",hr.name);
+      enterRoom();startHostPeer();saveHostRoom();
+      toast("已用同房間碼回到主持人位置，朋友重新整理或重送加入後座位會補齊");
+    };
+  }
 })();
 
 $("createBtn").onclick=()=>{
@@ -453,7 +491,7 @@ $("createBtn").onclick=()=>{
   localStorage.setItem("werewolf-meet-name",name);
   me={role:"host",name:name,seat:seat,code:makeCode(),mode:createMode};
   state=defaultState(createMode,seat,name);
-  enterRoom();startHostPeer();
+  enterRoom();startHostPeer();saveHostRoom();
 };
 $("joinBtn").onclick=()=>{
   const code=$("joinCode").value.toUpperCase().trim();
@@ -463,7 +501,8 @@ $("joinBtn").onclick=()=>{
   localStorage.setItem("werewolf-meet-name",name);
   me={role:"guest",name:name,seat:seat,code:code,mode:inviteMode||12};
   state=defaultState(me.mode,seat,name);state.seats={};state.seats[seat]={name:name,alive:true,host:false,online:true};
-  $("joinBtn").disabled=true;$("joinBtn").textContent="連線中…";$("joinErr").textContent="";
+  guestGotState=false;
+  enterRoom();
   startGuestPeer(true);
 };
 
@@ -485,7 +524,8 @@ function setSync(kind,text){
   $("syncText").textContent=text;
 }
 function leaveRoom(){
-  try{if(me&&me.role==="guest"&&hostConn&&hostConn.open)hostConn.send({type:"leave",seat:me.seat});}catch(e){}
+  try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name});}catch(e){}
+  clearInterval(helloTimer);
   videoGen++;
   teardownVideo(true).finally(()=>{location.href=location.pathname;});
   setTimeout(()=>{location.href=location.pathname;},1200);
@@ -528,6 +568,8 @@ const placeholderEls=new Map(); // seat tile element cache (avoid duplicates)
 const libCache={};
 
 function parseSeat(display){
+  const h=String(display||"").match(/^\s*(?:主持|主)\s*｜\s*(.*)$/);
+  if(h)return{seat:0,name:h[1]||"主持人"};
   const m=String(display||"").match(/^\s*(\d{1,2})\s*號\s*｜\s*(.*)$/);
   if(!m)return{seat:null,name:String(display||"玩家")};
   return{seat:+m[1],name:m[2]||"玩家"};
@@ -546,12 +588,30 @@ function ensureParticipant(id,display,isLocal,kind){
   if(isLocal){p.seat=me.seat;p.name=me.name;}
   return p;
 }
+function mergedSeats(){
+  const out={};
+  if(state)Object.keys(state.seats||{}).forEach(k=>{out[k]=Object.assign({},state.seats[k]);});
+  participants.forEach(p=>{
+    if(p.kind!=="camera"||p.seat===null||p.seat===undefined||p.placeholder)return;
+    if(state&&p.seat>state.mode)return;
+    if(!out[p.seat])out[p.seat]={name:p.name,alive:true,host:false,online:true,fromVideo:true};
+    else if(out[p.seat].name===p.name)out[p.seat].online=true;
+  });
+  return out;
+}
+function ensureStateSeat(n){
+  if(!state.seats[n]){
+    const m=mergedSeats()[n];
+    if(m)state.seats[n]={name:m.name,alive:m.alive!==false,host:!!m.host,online:true};
+  }
+  return state.seats[n];
+}
 function tileList(){
   const tiles=[...participants.values()];
   // placeholder tiles for seated players whose video has not connected yet
   if(me&&state){
-    const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat).map(t=>t.seat));
-    for(let n=1;n<=state.mode;n++){
+    const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat!==null&&t.seat!==undefined).map(t=>t.seat));
+    for(let n=0;n<=state.mode;n++){
       const occ=state.seats[n];
       if(occ&&!presentSeats.has(n)){
         tiles.push({id:"seat-"+n,kind:"camera",seat:n,name:occ.name,placeholder:true,
@@ -560,7 +620,7 @@ function tileList(){
     }
   }
   tiles.sort((a,b)=>{
-    const sa=a.seat||999,sb=b.seat||999;
+    const sa=(a.seat===null||a.seat===undefined)?999:a.seat,sb=(b.seat===null||b.seat===undefined)?999:b.seat;
     if(sa!==sb)return sa-sb;
     if(a.kind!==b.kind)return a.kind==="camera"?-1:1;
     return String(a.name).localeCompare(String(b.name));
@@ -593,23 +653,39 @@ function attachAudio(p){
   if(!a){a=document.createElement("audio");a.autoplay=true;p.el.appendChild(a);}
   try{p.audioTrack.attach(a);}catch(e){}
 }
-function layoutGrid(count,shareTile){
+function layoutGrid(tiles,shareTile){
   const grid=$("videoGrid"),stage=$("videoStage");
   const W=stage.clientWidth||800,H=stage.clientHeight||600;
-  let cols;
-  if(count<=1)cols=1;
-  else if(W<=700)cols=2;
-  else cols=Math.max(2,Math.min(count,Math.ceil(Math.sqrt(count*(W/Math.max(H,1))))));
-  if(shareTile){
-    const rest=Math.max(0,count-1);
-    const rows=1+Math.ceil(rest/cols);
-    grid.style.gridTemplateColumns="repeat("+cols+",1fr)";
-    grid.style.gridTemplateRows="2.2fr"+(rows>1?" repeat("+(rows-1)+",1fr)":"");
-  }else{
-    const rows=Math.ceil(count/cols);
-    grid.style.gridTemplateColumns="repeat("+cols+",1fr)";
-    grid.style.gridTemplateRows="repeat("+rows+",1fr)";
+  const normal=tiles.filter(t=>t!==shareTile);
+  const hostTile=normal.find(t=>t.seat===0&&t.kind==="camera")||null;
+  const players=normal.filter(t=>t!==hostTile);
+  // desktop/tablet landscape: players fixed 4 across; phone portrait 2; phone landscape 4
+  let cols=(W<=700&&H>=W)?2:4;
+  cols=Math.max(1,Math.min(cols,Math.max(1,players.length)));
+  const sub=cols*2; // sub-columns so host row / short last row can be centered
+  const playerRows=Math.max(players.length?1:0,Math.ceil(players.length/cols));
+  const rowDefs=[];
+  if(shareTile)rowDefs.push("2.2fr");
+  if(hostTile)rowDefs.push("1fr");
+  for(let i=0;i<playerRows;i++)rowDefs.push("1fr");
+  if(!rowDefs.length)rowDefs.push("1fr");
+  grid.style.gridTemplateColumns="repeat("+sub+",1fr)";
+  grid.style.gridTemplateRows=rowDefs.join(" ");
+  let row=1;
+  if(shareTile&&shareTile.el){shareTile.el.style.gridColumn="1 / -1";shareTile.el.style.gridRow=row++;}
+  if(hostTile&&hostTile.el){
+    // host alone on the top row, centered, about one player-tile wide
+    hostTile.el.style.gridColumn=((sub-2)/2+1)+" / span 2";
+    hostTile.el.style.gridRow=row++;
   }
+  const rem=players.length%cols;
+  players.forEach((t,i)=>{
+    if(!t.el)return;
+    let startCol=(i%cols)*2+1;
+    if(rem&&i>=players.length-rem)startCol+=(cols-rem); // center last row
+    t.el.style.gridColumn=startCol+" / span 2";
+    t.el.style.gridRow=row+Math.floor(i/cols);
+  });
   return cols;
 }
 function renderVideo(){
@@ -623,32 +699,32 @@ function renderVideo(){
     const el=p.el||buildTile(p);
     if(p.placeholder)placeholderEls.set(p.seat,el);
     grid.appendChild(el); // append in sorted order = fixed seat order
-    const occ=p.seat&&state?state.seats[p.seat]:null;
+    const occ=(p.seat!==null&&p.seat!==undefined&&state)?mergedSeats()[p.seat]:null;
     const dead=!!(occ&&occ.alive===false);
     const hand=!!(p.hand||(occ&&occ.hand));
     el.classList.toggle("speaking",!!dominantSpeakerId&&p.id===dominantSpeakerId&&!dead);
     el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&p.kind==="camera"&&!dead);
-    el.style.gridColumn=(shareTile&&p===shareTile)?"1 / -1":"";
+    
     el.style.order=(shareTile&&p===shareTile)?"-1":"0";
-    el.querySelector(".seat-badge").textContent=p.seat?p.seat:"？";
+    el.querySelector(".seat-badge").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
     el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
     const label=p.kind==="screen"
-      ?(p.seat?p.seat+"號｜":"")+p.name+" 的畫面"
-      :(p.seat?p.seat+"號｜"+p.name:p.name);
+      ?displayName(p.seat,p.name)+" 的畫面"
+      :((p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name);
     el.querySelector(".name-pill").innerHTML=esc(label)+(p.audioMuted&&p.kind==="camera"?" 🔇":"");
     const showVideo=!!p.videoTrack&&!p.videoMuted;
     const v=el.querySelector("video");
     if(v)v.style.display=showVideo?"":"none";
     const avatar=el.querySelector(".avatar");
     avatar.style.display=showVideo?"none":"flex";
-    avatar.querySelector(".circle").textContent=p.seat?p.seat:"？";
+    avatar.querySelector(".circle").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
     if(dead)overlay.querySelector(".dead-name").textContent=p.name;
   });
   [...grid.children].forEach(el=>{if(!seen.has(el.dataset.pid))el.remove();});
   [...placeholderEls.keys()].forEach(n=>{if(!seen.has("seat-"+n))placeholderEls.delete(n);});
-  layoutGrid(tiles.length,shareTile);
+  layoutGrid(tiles,shareTile);
   updateToolbar();
 }
 window.addEventListener("resize",()=>{if(me)renderVideo();});
@@ -796,11 +872,14 @@ function wireConference(conf,domain,gen,joinTimer){
     $("videoMsg").classList.add("hidden");
     try{conf.setDisplayName(displayName(me.seat,me.name));}catch(e){}
     syncLocalTile();
+    onConferenceJoined();
   });
   conf.on(E.CONFERENCE_FAILED,()=>{clearTimeout(joinTimer);videoFailed(domain,gen);});
   conf.on(E.USER_JOINED,(id,user)=>{
     ensureParticipant(id,user&&user.getDisplayName?user.getDisplayName():null);
-    renderVideo();
+    inferSeatFromVideo(id);
+    renderAll();
+    if(me.role==="host"){setTimeout(()=>broadcast(),600);setTimeout(()=>broadcast(),2500);}
   });
   conf.on(E.USER_LEFT,id=>{
     [id,id+"-screen"].forEach(k=>{
@@ -809,10 +888,11 @@ function wireConference(conf,domain,gen,joinTimer){
       participants.delete(k);
     });
     if(dominantSpeakerId===id)dominantSpeakerId=null;
-    renderVideo();
+    renderAll();
   });
   conf.on(E.DISPLAY_NAME_CHANGED,(id,display)=>{
-    ensureParticipant(id,display);renderVideo();
+    ensureParticipant(id,display);inferSeatFromVideo(id);renderAll();
+    if(me.role==="host")setTimeout(()=>broadcast(),600);
   });
   conf.on(E.TRACK_ADDED,track=>{
     if(track.isLocal())return;
@@ -853,9 +933,18 @@ function wireConference(conf,domain,gen,joinTimer){
     dominantSpeakerId=id;renderVideo();
   });
   conf.on(E.MESSAGE_RECEIVED,(id,text)=>{
+    if(typeof text==="string"&&text.indexOf("WM1:")===0){handleSyncText(text,"jitsi-text");return;}
     const p=participants.get(id);
     appendChat(p?(p.seat?p.seat+"號｜"+p.name:p.name):"玩家",text);
   });
+  if(E.ENDPOINT_MESSAGE_RECEIVED){
+    conf.on(E.ENDPOINT_MESSAGE_RECEIVED,(id,msg)=>{
+      try{
+        if(msg&&typeof msg==="object"&&typeof msg.wm1==="string")handleSyncText(msg.wm1,"jitsi-endpoint");
+        else if(typeof msg==="string"&&msg.indexOf("WM1:")===0)handleSyncText(msg,"jitsi-endpoint");
+      }catch(e){}
+    });
+  }
 }
 async function muteSelf(){
   if(localTracks.audio&&!localTracks.audio.isMuted()){
@@ -866,9 +955,7 @@ async function muteSelf(){
 function muteEveryone(){
   // every client runs our page: host broadcasts a PeerJS command,
   // each guest mutes themselves; host mutes too. No moderator rights needed.
-  if(me.role==="host"){
-    Object.values(guestConns).forEach(c=>{try{if(c.open)c.send({type:"muteAll"});}catch(e){}});
-  }
+  if(me.role==="host")sendSync({type:"muteAll"});
   muteSelf();
 }
 
@@ -934,8 +1021,8 @@ $("handBtn").onclick=()=>{
   if(me.role==="host"){
     if(state.seats[me.seat])state.seats[me.seat].hand=localHand;
     hostChanged();
-  }else if(hostConn&&hostConn.open){
-    try{hostConn.send({type:"hand",seat:me.seat,raised:localHand});}catch(e){}
+  }else{
+    sendSync({type:"hand",seat:me.seat,name:me.name,raised:localHand});
   }
   syncLocalTile();
   toast(localHand?"你舉手了 ✋":"你放下手了");
@@ -968,20 +1055,81 @@ $("chatForm").onsubmit=e=>{
   const text=$("chatInput").value.trim();if(!text)return;
   $("chatInput").value="";
   const msg={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),
-    who:me.seat+"號｜"+me.name,text:text};
+    who:displayName(me.seat,me.name),text:text};
   receiveChat(msg);
-  if(me.role==="host"){
-    Object.values(guestConns).forEach(c=>{try{if(c.open)c.send({type:"chatMsg",msg:msg});}catch(_){}});
-  }else if(hostConn&&hostConn.open){
-    try{hostConn.send({type:"chat",msg:msg});}catch(_){}
-  }
+  if(me.role==="host")sendSync({type:"chatMsg",msg:msg});
+  else sendSync({type:"chat",msg:msg});
 };
 
-/* ---------------- PeerJS sync (seats + timer only) ---------------- */
+/* ---------------- sync: Jitsi conference channels + PeerJS backup ----------------
+   Primary path rides the video server (conference text message via XMPP MUC +
+   endpoint message via bridge channel), so it works across networks where a
+   direct PeerJS data channel cannot punch through NAT. PeerJS stays as backup.
+   Every message carries an id; duplicates from multiple channels are dropped. */
+function sendSync(obj){
+  if(!obj.id)obj.id=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+  seenSyncIds.add(obj.id);
+  if(seenSyncIds.size>500){const it=seenSyncIds.values();for(let i=0;i<200;i++)seenSyncIds.delete(it.next().value);}
+  const text="WM1:"+JSON.stringify(obj);
+  if(jitsiConference&&conferenceJoined){
+    try{jitsiConference.sendTextMessage(text);}catch(e){}
+    try{if(jitsiConference.broadcastEndpointMessage)jitsiConference.broadcastEndpointMessage({wm1:text});}catch(e){}
+  }
+  try{
+    if(me&&me.role==="host")Object.values(guestConns).forEach(c=>{try{if(c.open)c.send(obj);}catch(e){}});
+    else if(hostConn&&hostConn.open)hostConn.send(obj);
+  }catch(e){}
+  return obj;
+}
+function handleSyncText(text,via){
+  try{handleSync(JSON.parse(text.slice(4)),via,null);}catch(e){}
+}
+function handleSync(data,via,conn){
+  if(!data||typeof data!=="object"||!me)return;
+  if(data.id){
+    if(seenSyncIds.has(data.id))return;
+    seenSyncIds.add(data.id);
+  }
+  if(me.role==="host")hostOnData(conn,data,via);
+  else guestOnData(data,via);
+}
+function sendHello(){
+  if(!me||me.role!=="guest")return;
+  sendSync({type:"hello",name:me.name,seat:me.seat});
+}
+function startHelloRetry(){
+  clearInterval(helloTimer);
+  sendHello();
+  helloTimer=setInterval(()=>{
+    if(!me||me.role!=="guest"||guestGotState){clearInterval(helloTimer);return;}
+    sendHello();
+  },4000);
+}
+function onConferenceJoined(){
+  if(!me)return;
+  if(me.role==="host"){
+    setSync("ok","主持人");
+    setTimeout(()=>broadcast(),500);
+    setTimeout(()=>broadcast(),2500);
+  }else{
+    if(!guestGotState){setSync("wait","等待主持人同步");startHelloRetry();}
+    else sendHello();
+  }
+}
+function inferSeatFromVideo(id){
+  if(!me||me.role!=="host"||!state)return;
+  const p=participants.get(id);
+  if(!p||p.kind!=="camera"||!p.seat||p.seat<1||p.seat>state.mode||!p.name)return;
+  const occ=state.seats[p.seat];
+  if(!occ||(occ.name===p.name&&occ.online===false)){
+    state.seats[p.seat]={name:p.name,alive:occ?occ.alive!==false:true,host:false,online:true,hand:occ?!!occ.hand:false};
+    hostChanged();
+  }
+}
 function broadcast(){
   if(!me||me.role!=="host")return;
-  const msg={type:"state",state:state,hostNow:Date.now()};
-  Object.values(guestConns).forEach(c=>{try{if(c.open)c.send(msg);}catch(e){}});
+  saveHostRoom();
+  sendSync({type:"state",state:state,hostNow:Date.now()});
 }
 function hostChanged(){renderAll();broadcast();}
 function startHostPeer(){
@@ -989,7 +1137,7 @@ function startHostPeer(){
   peer=new Peer(hostPeerId(me.code),{pingInterval:3000});
   peer.on("open",()=>{hostOpenedOnce=true;setSync("ok","主持人");});
   peer.on("connection",conn=>{
-    conn.on("data",data=>hostOnData(conn,data));
+    conn.on("data",data=>handleSync(data,"peer",conn));
     conn.on("close",()=>{
       const seat=conn._seat;
       if(seat&&guestConns[seat]===conn){
@@ -1002,11 +1150,8 @@ function startHostPeer(){
   peer.on("disconnected",()=>{try{peer.reconnect();}catch(e){}});
   peer.on("error",err=>{
     if(err.type==="unavailable-id"){
-      if(!hostOpenedOnce&&Object.keys(guestConns).length===0){
-        me.code=makeCode();$("roomCodeText").textContent=me.code;
-        toast("房間碼已重新產生："+me.code);startJitsi(state.server);
-      }
-      setTimeout(()=>{if(me&&me.role==="host")startHostPeer();},1500);
+      // same room code must survive host re-entry; retry instead of regenerating
+      setTimeout(()=>{if(me&&me.role==="host")startHostPeer();},2500);
     }
     else if(err.type==="network"||err.type==="server-error"||err.type==="socket-error"){
       setTimeout(()=>{try{if(peer&&peer.disconnected)peer.reconnect();}catch(e){}},3000);
@@ -1015,91 +1160,75 @@ function startHostPeer(){
   clearInterval(syncTimer);
   syncTimer=setInterval(()=>{if(state&&state.timer.running)broadcast();},5000);
 }
-function hostOnData(conn,data){
+function hostOnData(conn,data,via){
   if(!data||typeof data!=="object")return;
   if(data.type==="hello"){
     const seat=+data.seat,name=String(data.name||"").slice(0,16);
     if(!name||seat<1||seat>state.mode){
-      try{conn.send({type:"reject",reason:"這個房間是 "+state.mode+" 人版，座位只有 1–"+state.mode+" 號，請換一個號碼"});}catch(e){}
+      const r={type:"reject",targetSeat:seat,targetName:name,
+        reason:"這個房間是 "+state.mode+" 人版，座位只有 1–"+state.mode+" 號，請換一個號碼"};
+      sendSync(r);try{if(conn)conn.send(r);}catch(e){}
       return;
     }
     const occ=state.seats[seat];
     if(occ&&occ.online&&occ.name!==name){
-      try{conn.send({type:"reject",reason:seat+" 號已經是「"+occ.name+"」了，請換一個座位號碼"});}catch(e){}
+      const r={type:"reject",targetSeat:seat,targetName:name,
+        reason:seat+" 號已經是「"+occ.name+"」了，請換一個座位號碼"};
+      sendSync(r);try{if(conn)conn.send(r);}catch(e){}
       return;
     }
-    conn._seat=seat;guestConns[seat]=conn;
-    state.seats[seat]={name:name,alive:occ?occ.alive!==false:true,host:false,online:true};
-    try{conn.send({type:"welcome",state:state,hostNow:Date.now()});}catch(e){}
+    const isNew=!occ||occ.name!==name||occ.online===false;
+    if(conn){conn._seat=seat;guestConns[seat]=conn;}
+    state.seats[seat]={name:name,alive:occ?occ.alive!==false:true,host:false,online:true,hand:occ?!!occ.hand:false};
     hostChanged();
-    toast(seat+"號｜"+name+" 加入了");
+    if(isNew)toast(seat+"號｜"+name+" 加入了");
   }else if(data.type==="hand"){
     const seat=+data.seat;
     if(state.seats[seat]){state.seats[seat].hand=!!data.raised;hostChanged();}
   }else if(data.type==="chat"){
     if(data.msg){
       receiveChat(data.msg);
-      Object.values(guestConns).forEach(c=>{try{if(c.open)c.send({type:"chatMsg",msg:data.msg});}catch(e){}});
+      if(via==="peer")sendSync({type:"chatMsg",msg:data.msg});
     }
   }else if(data.type==="leave"){
     const seat=+data.seat;
-    if(guestConns[seat]===conn)delete guestConns[seat];
+    if(conn&&guestConns[seat]===conn)delete guestConns[seat];
     if(state.seats[seat]&&!state.seats[seat].host)delete state.seats[seat];
     if(state.speaker===seat)state.speaker=null;
     hostChanged();
   }
 }
-let guestEntered=false,guestWaitTimer=null;
+let guestEntered=true,guestWaitTimer=null;
+function guestOnData(data,via){
+  if(data.type==="welcome"||data.type==="state"){
+    clockOffset=(data.hostNow||Date.now())-Date.now();
+    guestGotState=true;clearInterval(helloTimer);
+    applyRemoteState(data.state);
+    setSync("ok","已同步");
+  }else if(data.type==="muteAll"){
+    muteSelf();
+  }else if(data.type==="chat"){
+    if(data.msg)receiveChat(data.msg);
+  }else if(data.type==="chatMsg"){
+    receiveChat(data.msg);
+  }else if(data.type==="reject"){
+    if(data.targetSeat!==undefined&&(data.targetSeat!==me.seat||data.targetName!==me.name))return;
+    toast((data.reason||"無法加入，請換一個座位號碼")+"，即將回到首頁");
+    setTimeout(()=>leaveRoom(),2600);
+  }
+}
 function startGuestPeer(firstTry){
   try{if(peer&&!peer.destroyed)peer.destroy();}catch(e){}
   peer=new Peer(undefined,{pingInterval:3000});
-  let settled=false;
-  const enterAnyway=()=>{
-    if(guestEntered)return;guestEntered=true;enterRoom();
-    setSync("off","主持人未連線，視訊可繼續");
-    toast("還沒連上主持人，計時同步稍後自動重連");
-  };
-  if(firstTry){
-    guestWaitTimer=setTimeout(()=>{if(!settled){settled=true;enterAnyway();scheduleGuestReconnect();}},8000);
-  }
   peer.on("open",()=>{
     hostConn=peer.connect(hostPeerId(me.code),{reliable:true});
-    hostConn.on("open",()=>{
-      try{hostConn.send({type:"hello",name:me.name,seat:me.seat});}catch(e){}
-    });
-    hostConn.on("data",data=>{
-      if(!data||typeof data!=="object")return;
-      if(data.type==="welcome"||data.type==="state"){
-        clockOffset=(data.hostNow||Date.now())-Date.now();
-        applyRemoteState(data.state);
-        if(!settled){settled=true;clearTimeout(guestWaitTimer);
-          if(!guestEntered){guestEntered=true;enterRoom();}}
-        setSync("ok","已同步");
-      }else if(data.type==="muteAll"){
-        muteSelf();
-      }else if(data.type==="chatMsg"){
-        receiveChat(data.msg);
-      }else if(data.type==="reject"){
-        if(!guestEntered){
-          settled=true;clearTimeout(guestWaitTimer);
-          $("joinBtn").disabled=false;$("joinBtn").textContent="加入房間";
-          $("joinErr").textContent=data.reason||"無法加入，請換一個座位號碼";
-          try{peer.destroy();}catch(e){}
-        }else{toast(data.reason||"座位衝突，請離開後換號碼重新加入");}
-      }
-    });
-    hostConn.on("close",()=>{
-      if(guestEntered)setSync("off","同步中斷，自動重連中");
-      scheduleGuestReconnect();
-    });
+    hostConn.on("open",()=>{sendHello();});
+    hostConn.on("data",data=>handleSync(data,"peer",null));
+    hostConn.on("close",()=>{scheduleGuestReconnect();});
     hostConn.on("error",()=>{scheduleGuestReconnect();});
   });
   peer.on("disconnected",()=>{try{peer.reconnect();}catch(e){}});
-  peer.on("error",err=>{
-    if(err.type==="peer-unavailable"&&firstTry&&!settled){
-      // host may be backgrounded; keep waiting until timeout, then enter video anyway
-    }
-  });
+  peer.on("error",()=>{});
 }
 function scheduleGuestReconnect(){
   if(!me||me.role!=="guest")return;
@@ -1107,15 +1236,16 @@ function scheduleGuestReconnect(){
   reconnectTimer=setTimeout(()=>{
     if(hostConn&&hostConn.open)return;
     startGuestPeer(false);
-  },4000);
+  },6000);
 }
 function applyRemoteState(remote){
   if(!remote)return;
   const prevServer=state?state.server:null;
   state=remote;me.mode=state.mode;
   renderAll();
-  if(state.server&&state.server!==currentServer&&guestEntered&&!failedServers[state.server]){
+  if(state.server&&state.server!==currentServer&&!failedServers[state.server]){
     toast("主持人切換了視訊伺服器，重新連接中");
+    guestGotState=false;
     startJitsi(state.server);
   }
 }
@@ -1127,23 +1257,24 @@ document.addEventListener("visibilitychange",()=>{
     broadcast();
   }else{
     if(!hostConn||!hostConn.open)scheduleGuestReconnect();
+    if(!guestGotState)startHelloRetry();else sendHello();
   }
 });
 window.addEventListener("online",()=>{
   if(!me)return;
   if(me.role==="host"&&peer&&peer.disconnected){try{peer.reconnect();}catch(e){}}
-  if(me.role==="guest"&&(!hostConn||!hostConn.open))scheduleGuestReconnect();
+  if(me.role==="guest"){if(!hostConn||!hostConn.open)scheduleGuestReconnect();if(!guestGotState)startHelloRetry();}
 });
 
 /* ---------------- rendering ---------------- */
 function speakerText(){
   if(!state||!state.speaker)return "尚未指定發言者";
-  const occ=state.seats[state.speaker];
+  const occ=mergedSeats()[state.speaker];
   return '<span class="num">'+state.speaker+'號</span>｜'+esc(occ?occ.name:"（空位）")+" 發言中";
 }
 function renderAll(){
   if(!me||!state)return;
-  $("roomMeta").textContent=state.mode+" 人版（1–"+state.mode+" 號）・你是 "+me.seat+"號｜"+me.name+(me.role==="host"?"（主持人）":"");
+  $("roomMeta").textContent=state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+(me.role==="host"?"（主持人）":"");
   $("speakerLabel").innerHTML=speakerText();
   $("mobileSpeaker").innerHTML=speakerText();
   $("dirBtn").textContent="發言方向："+(state.direction==="forward"?"順向 ➡":"⬅ 逆向");
@@ -1159,29 +1290,33 @@ function renderAll(){
 }
 function renderSeats(){
   const grid=$("seatGrid");grid.innerHTML="";
+  const merged=mergedSeats();
   let occupied=0;
-  for(let n=1;n<=state.mode;n++){
-    const occ=state.seats[n];
-    if(occ)occupied++;
+  for(let n=0;n<=state.mode;n++){
+    const occ=merged[n];
+    if(n>=1&&occ)occupied++;
+    if(n===0&&!occ)continue;
     const div=document.createElement("div");
     div.className="seat"+(state.speaker===n?" speaking":"")+(!occ?" empty":"")+(occ&&occ.alive===false?" dead":"");
+    if(n===0)div.style.gridColumn="1 / -1";
     let status;
-    if(!occ)status="空位";
+    if(n===0)status="主持人（法官）";
+    else if(!occ)status="空位";
     else if(occ.alive===false)status="已出局";
     else if(state.speaker===n)status="發言中";
     else status=occ.online===false?"連線中斷":(occ.host?"主持人":"存活");
-    if(occ&&occ.host&&occ.alive!==false&&state.speaker!==n)status="主持人";
-    div.innerHTML='<div class="seat-top"><div class="badge">'+n+'</div>'+
+    if(n>=1&&occ&&occ.host&&occ.alive!==false&&state.speaker!==n)status="主持人";
+    div.innerHTML='<div class="seat-top"><div class="badge">'+(n===0?"主":n)+'</div>'+
       '<div class="seat-name">'+(occ?esc(occ.name):"空位")+'</div></div>'+
-      '<div class="seat-status">'+n+'號・'+status+'</div>';
-    if(me.role==="host"&&occ){
+      '<div class="seat-status">'+(n===0?"主持位":n+"號")+'・'+status+'</div>';
+    if(me.role==="host"&&occ&&n>=1){
       const btns=document.createElement("div");btns.className="seat-btns";
       const speak=document.createElement("button");speak.type="button";speak.textContent="發言";
       speak.onclick=e=>{e.stopPropagation();setSpeaker(n,false);};
       const dead=document.createElement("button");dead.type="button";
       dead.textContent=occ.alive===false?"取消出局":"標記出局";
       dead.onclick=e=>{e.stopPropagation();
-        state.seats[n].alive=occ.alive===false?true:false;hostChanged();};
+        const so=ensureStateSeat(n);if(so)so.alive=so.alive===false?true:false;hostChanged();};
       btns.appendChild(speak);btns.appendChild(dead);div.appendChild(btns);
       div.style.cursor="pointer";div.title="點一下指定 "+n+" 號發言";
       div.onclick=()=>setSpeaker(n,false);
@@ -1244,16 +1379,17 @@ function timerStart(){
   t.endsAt=Date.now()+t.remaining*1000;lastSpoken=null;
 }
 function setSpeaker(n,autoStart){
-  if(me.role!=="host")return;
+  if(me.role!=="host"||!n||n<1||n>state.mode)return;
+  ensureStateSeat(n);
   state.speaker=n;
   timerResetTo(state.timer.duration,state.timer.label);
   if(autoStart)timerStart();
   hostChanged();
 }
 function aliveOccupiedSeats(){
-  const arr=[];
+  const arr=[];const merged=mergedSeats();
   for(let n=1;n<=state.mode;n++){
-    const occ=state.seats[n];
+    const occ=merged[n];
     if(occ&&occ.alive!==false)arr.push(n);
   }
   return arr;
@@ -1312,7 +1448,7 @@ $("drawBtn").onclick=()=>{
     const n=arr[Math.floor(Math.random()*arr.length)];
     document.querySelectorAll(".seat").forEach((el,i)=>el.classList.toggle("speaking",i+1===n));
     if(++ticks>=8){clearInterval(iv);setSpeaker(pick,true);
-      toast("抽到 "+pick+"號｜"+state.seats[pick].name+" 發言");}
+      toast("抽到 "+pick+"號｜"+(mergedSeats()[pick]||{}).name+" 發言");}
   },90);
 };
 
