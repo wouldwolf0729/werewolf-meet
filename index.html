@@ -62,17 +62,21 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #videoStage{flex:1;position:relative;min-height:0;overflow:hidden}
 #videoGrid{position:absolute;inset:0;display:grid;gap:8px;padding:8px}
 .vtile{position:relative;background:#1c2739;border-radius:14px;overflow:hidden;min-width:0;min-height:0;
-  border:3px solid transparent}
+  border:3px solid transparent;container-type:inline-size}
+/* phone & desktop tiles share one 4:3 ratio (layoutGrid), so the same camera
+   crops identically and the person occupies the same proportion on both */
 .vtile.speaking{border-color:var(--green);box-shadow:0 0 0 2px rgba(34,197,94,.55)}
 .vtile.turn{border-color:var(--accent)}
-.vtile video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#101827}
-.vtile.screen video{object-fit:contain;background:#000}
+.vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
+  min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
+  object-fit:cover!important;object-position:center;background:#101827}
+.vtile.screen video{object-fit:contain!important;background:#000}
 .vtile .avatar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-.vtile .avatar .circle{width:auto;height:min(88px,78%);aspect-ratio:1;border-radius:50%;
-  background:var(--accent2);color:#fff;font-weight:900;font-size:42px;
+.vtile .avatar .circle{width:auto;height:min(88px,78%);height:min(30cqw,78%);aspect-ratio:1;border-radius:50%;
+  background:var(--accent2);color:#fff;font-weight:900;font-size:42px;font-size:14cqw;
   display:flex;align-items:center;justify-content:center}
-.vtile .seat-badge{position:absolute;top:6px;left:6px;z-index:6;min-width:46px;height:46px;padding:0 5px;
-  border-radius:5px;font-weight:900;font-size:29px;line-height:1;font-family:Georgia,"Times New Roman",serif;
+.vtile .seat-badge{position:absolute;top:2cqw;left:2cqw;z-index:6;min-width:46px;min-width:15cqw;height:46px;height:15cqw;padding:0 5px;padding:0 1.6cqw;box-sizing:border-box;
+  border-radius:5px;font-weight:900;font-size:29px;font-size:9.5cqw;line-height:1;font-family:Georgia,"Times New Roman",serif;
   display:flex;align-items:center;justify-content:center;
   background:
     radial-gradient(circle at 50% 50%,transparent 51%,rgba(255,216,130,.34) 53%,transparent 56%),
@@ -84,12 +88,12 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .seat-badge .badge-num{background:linear-gradient(180deg,#fff8d6 0%,#ffe27a 32%,#f2b52c 58%,#9a6508 82%,#ffd968 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent;
   filter:drop-shadow(0 2px 1px rgba(0,0,0,.85)) drop-shadow(0 0 3px rgba(255,190,60,.35))}
-.vtile .seat-badge.wide{font-size:23px;min-width:48px}
+.vtile .seat-badge.wide{font-size:23px;font-size:7.6cqw;min-width:48px;min-width:16cqw}
 .vtile.empty-tile{background:#141b29;border-color:#232f47}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
-.vtile .hand-badge{position:absolute;top:8px;right:8px;z-index:4;font-size:30px;filter:drop-shadow(0 2px 4px #000)}
-.vtile .name-pill{position:absolute;left:8px;bottom:8px;z-index:4;max-width:calc(100% - 16px);
-  background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;
+.vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
+.vtile .name-pill{position:absolute;left:2.6cqw;bottom:2.6cqw;z-index:4;max-width:calc(100% - 5.2cqw);
+  background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-size:clamp(11px,5cqw,16px);font-weight:700;padding:4px 10px;padding:1.3cqw 3.3cqw;border-radius:999px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vtile .dead-overlay{position:absolute;inset:0;z-index:5;box-sizing:border-box;
   background:radial-gradient(circle at 50% 45%,rgba(40,44,54,.94),rgba(5,7,12,.97) 78%);
@@ -232,10 +236,8 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
   #videoGrid{position:relative;inset:auto;min-height:100%;box-sizing:border-box;gap:6px;padding:6px}
   .vtile{border-radius:10px;border-width:2px}
-  .vtile .seat-badge{min-width:28px;height:28px;font-size:18px;top:4px;left:4px;border-radius:4px;padding:0 3px;border-width:1.5px}
-  .vtile .seat-badge.wide{font-size:15px;min-width:30px}
-  .vtile .name-pill{font-size:12px;left:5px;bottom:5px;padding:2px 7px;max-width:calc(100% - 10px)}
-  .vtile .avatar .circle{font-size:22px;height:min(56px,58%)}
+  .vtile .seat-badge{border-radius:4px;border-width:1.5px}
+  .vtile .avatar .circle{height:min(30cqw,58%)}
   .vtile.empty-tile .avatar .circle{font-size:15px}
   .vtile .hand-badge{font-size:19px;top:5px;right:5px}
   #videoToolbar{gap:5px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
@@ -692,20 +694,27 @@ function layoutGrid(tiles,shareTile){
   const sub=cols*2; // sub-columns so host row / short last row can be centered
   const playerRows=Math.max(players.length?1:0,Math.ceil(players.length/cols));
   const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
-  const tileW=(W-pad-(sub-1)*gap)/sub*2+gap;
   const normalRows=(hostTile?1:0)+playerRows;
-  // phone portrait: tall 3:4 tiles, 2 across, scroll down (do not squeeze all into one screen)
-  let rowH=phonePortrait?tileW*4/3
-    :Math.min(tileW*9/16,(H-pad-Math.max(0,normalRows-1)*gap)/Math.max(1,normalRows));
-  if(shareTile&&!phonePortrait)rowH=Math.min(rowH,(H-pad-gap)*0.3);
-  rowH=Math.max(56,rowH);
+  // unified 4:3 tiles on phone and desktop: same camera crops the same way,
+  // person occupies the same proportion of the tile on both.
+  // phone: 2 across, width-driven, scroll down. desktop: 4 across, shrink
+  // tile width if needed so all rows fit the height at exactly 4:3.
+  let tileW=(W-pad-(cols-1)*gap)/cols;
+  if(!phonePortrait){
+    const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
+    const availH=H-pad-shareH-Math.max(0,normalRows-1)*gap;
+    tileW=Math.min(tileW,(availH/Math.max(1,normalRows))*4/3);
+  }
+  tileW=Math.max(56,tileW);
+  const rowH=tileW*3/4;
   const rowDefs=[];
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
   if(hostTile)rowDefs.push(rowH+"px");
   for(let i=0;i<playerRows;i++)rowDefs.push(rowH+"px");
   if(!rowDefs.length)rowDefs.push(rowH+"px");
   grid.style.alignContent=phonePortrait?"start":"center";
-  grid.style.gridTemplateColumns="repeat("+sub+",1fr)";
+  grid.style.justifyContent="center";
+  grid.style.gridTemplateColumns="repeat("+sub+","+((tileW-gap)/2)+"px)";
   grid.style.gridTemplateRows=rowDefs.join(" ");
   let row=1;
   if(shareTile&&shareTile.el){shareTile.el.style.gridColumn="1 / -1";shareTile.el.style.gridRow=row++;}
