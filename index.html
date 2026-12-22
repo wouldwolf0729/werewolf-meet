@@ -486,6 +486,17 @@ function loadHostRoom(){
     if(r&&r.code&&r.name&&(r.mode===10||r.mode===12)&&r.seat>=0&&r.seat<=r.mode)return r;}catch(e){}
   return null;
 }
+function saveLastRoom(){
+  if(!me)return;
+  try{localStorage.setItem("werewolf-meet-last-room",JSON.stringify(
+    {code:me.code,mode:(state&&state.mode)||me.mode,seat:me.seat,name:me.name,
+     role:me.role,savedAt:Date.now()}));}catch(e){}
+}
+function loadLastRoom(){
+  try{const r=JSON.parse(localStorage.getItem("werewolf-meet-last-room")||"null");
+    if(r&&/^\d{4}$/.test(r.code)&&r.name&&r.seat>=0&&r.seat<=12)return r;}catch(e){}
+  return null;
+}
 async function copyText(text,msg){
   try{await navigator.clipboard.writeText(text);toast(msg);}
   catch(e){const ta=document.createElement("textarea");ta.value=text;document.body.appendChild(ta);
@@ -515,31 +526,52 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   const saved=localStorage.getItem("werewolf-meet-name");
   if(saved){$("hostName").value=saved;$("joinName").value=saved;}
   const hr=loadHostRoom();
-  if(hr){
+  const last=loadLastRoom();
+  const resumeAsHost=()=>{
+    hostResumed=true;me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode};
+    state=normalizeState((hr.state&&hr.state.seats)?hr.state:defaultState(hr.mode,hr.seat,hr.name));
+    state.mode=hr.mode;
+    if(!SERVERS.includes(state.server))state.server=SERVERS[0];
+    Object.keys(state.seats).forEach(k=>{state.seats[k].online=false;});
+    state.hosts.forEach(h=>{h.online=false;});
+    if(hr.seat===0){
+      let mh=state.hosts.find(h=>h.name===hr.name);
+      if(!mh){mh={name:hr.name,hand:false};state.hosts.unshift(mh);}
+      mh.main=true;mh.online=true;
+    }else{
+      state.seats[hr.seat]={name:hr.name,alive:state.seats[hr.seat]?state.seats[hr.seat].alive!==false:true,host:true,main:true,online:true};
+    }
+    if(state.timer&&state.timer.running){
+      state.timer.remaining=Math.max(0,((state.timer.endsAt||Date.now())-Date.now())/1000);
+      state.timer.running=false;state.timer.endsAt=null;
+    }
+    localStorage.setItem("werewolf-meet-name",hr.name);
+    enterRoom();startHostPeer();saveHostRoom();
+    toast("已用同房間碼回到主持人位置，朋友重新整理或重送加入後座位會補齊");
+  };
+  if(last&&last.role==="host"&&hr&&hr.code===last.code){
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
+    $("resumeHostBtn").onclick=resumeAsHost;
+  }else if(last){
+    $("resumeHostWrap").classList.remove("hidden");
+    $("resumeHostBtn").textContent="回到剛剛的房間 "+last.code+"・"+
+      (last.seat===0?"主持位":last.seat+"號")+"｜"+last.name;
     $("resumeHostBtn").onclick=()=>{
-      hostResumed=true;me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode};
-      state=normalizeState((hr.state&&hr.state.seats)?hr.state:defaultState(hr.mode,hr.seat,hr.name));
-      state.mode=hr.mode;
-      if(!SERVERS.includes(state.server))state.server=SERVERS[0];
-      Object.keys(state.seats).forEach(k=>{state.seats[k].online=false;});
-      state.hosts.forEach(h=>{h.online=false;});
-      if(hr.seat===0){
-        let mh=state.hosts.find(h=>h.name===hr.name);
-        if(!mh){mh={name:hr.name,hand:false};state.hosts.unshift(mh);}
-        mh.main=true;mh.online=true;
-      }else{
-        state.seats[hr.seat]={name:hr.name,alive:state.seats[hr.seat]?state.seats[hr.seat].alive!==false:true,host:true,main:true,online:true};
-      }
-      if(state.timer&&state.timer.running){
-        state.timer.remaining=Math.max(0,((state.timer.endsAt||Date.now())-Date.now())/1000);
-        state.timer.running=false;state.timer.endsAt=null;
-      }
-      localStorage.setItem("werewolf-meet-name",hr.name);
-      enterRoom();startHostPeer();saveHostRoom();
-      toast("已用同房間碼回到主持人位置，朋友重新整理或重送加入後座位會補齊");
+      localStorage.setItem("werewolf-meet-name",last.name);
+      me={role:"guest",name:last.name,seat:last.seat,code:last.code,
+        mode:(last.mode===10||last.mode===12)?last.mode:12};
+      state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
+      if(last.seat===0)state.hosts.push({name:last.name,online:true,hand:false,main:false});
+      else state.seats[last.seat]={name:last.name,alive:true,host:false,online:true};
+      guestGotState=false;
+      enterRoom();
+      startGuestPeer(true);
     };
+  }else if(hr){
+    $("resumeHostWrap").classList.remove("hidden");
+    $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
+    $("resumeHostBtn").onclick=resumeAsHost;
   }
 })();
 
@@ -568,6 +600,7 @@ $("joinBtn").onclick=()=>{
 
 /* ---------------- room entry ---------------- */
 function enterRoom(){
+  saveLastRoom();
   $("home").classList.add("hidden");$("room").classList.remove("hidden");
   $("roomCodeText").textContent=me.code;
   updateControlUI();
@@ -588,6 +621,7 @@ function setSync(kind,text){
   $("syncText").textContent=text;
 }
 function leaveRoom(){
+  saveLastRoom(); // home page shows 回到剛剛的房間 with this code/seat
   try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name});}catch(e){}
   clearInterval(helloTimer);
   videoGen++;
