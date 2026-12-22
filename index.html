@@ -91,12 +91,14 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .name-pill{position:absolute;left:8px;bottom:8px;z-index:4;max-width:calc(100% - 16px);
   background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-weight:700;padding:4px 10px;border-radius:999px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.vtile .dead-overlay{position:absolute;inset:0;z-index:5;
+.vtile .dead-overlay{position:absolute;inset:0;z-index:5;box-sizing:border-box;
   background:radial-gradient(circle at 50% 45%,rgba(40,44,54,.94),rgba(5,7,12,.97) 78%);
-  display:flex;align-items:center;justify-content:center;padding:10px;text-align:center}
-.vtile .dead-name{font-size:clamp(24px,4.6vw,46px);font-weight:900;color:#fff;max-width:94%;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:2px;
+  display:flex;align-items:center;justify-content:center;padding:10px 14px 34px 64px;text-align:center}
+.vtile .dead-name{font-size:clamp(22px,3.4vw,42px);font-weight:900;color:#fff;max-width:100%;
+  line-height:1.15;overflow-wrap:anywhere;word-break:break-all;letter-spacing:1px;
   text-shadow:0 3px 6px #000,0 0 14px rgba(255,255,255,.25);transform:translateY(-8%)}
+.vtile .dead-name.long{font-size:clamp(19px,2.7vw,34px)}
+.vtile .dead-name.xlong{font-size:clamp(16px,2.2vw,28px)}
 .vtile .dead-stamp{position:absolute;right:5%;bottom:9%;color:rgba(255,64,52,.94);
   border:4px solid rgba(255,64,52,.9);border-radius:8px;padding:1px 14px 4px;
   font-size:clamp(24px,4.2vw,44px);font-weight:900;letter-spacing:6px;text-indent:6px;line-height:1.15;
@@ -237,7 +239,10 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #videoToolbar{gap:5px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
   #videoToolbar button{min-width:0;flex:1;height:50px;font-size:20px;padding:3px 2px}
   #chatPanel{bottom:66px}
-  .vtile .dead-name{font-size:clamp(18px,6vw,26px)}
+  .vtile .dead-overlay{padding:8px 10px 30px 52px}
+  .vtile .dead-name{font-size:clamp(17px,5.2vw,24px)}
+  .vtile .dead-name.long{font-size:clamp(15px,4.4vw,20px)}
+  .vtile .dead-name.xlong{font-size:clamp(13px,3.8vw,17px)}
   .vtile .dead-stamp{font-size:21px;border-width:3px;padding:0 10px 3px;letter-spacing:4px;text-indent:4px;right:4%;bottom:8%}
 }
 /* phone landscape: sidebar layout, compact */
@@ -750,7 +755,10 @@ function renderVideo(){
     avatar.querySelector(".circle").textContent=p.empty?"空位":(p.seat===0?"主":(p.seat?p.seat:"？"));
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
-    if(dead)overlay.querySelector(".dead-name").textContent=p.name;
+    if(dead){const dn=overlay.querySelector(".dead-name");dn.textContent=p.name;
+      const len=[...String(p.name||"")].length;
+      dn.classList.toggle("long",len>4&&len<=6);
+      dn.classList.toggle("xlong",len>6);}
   });
   [...grid.children].forEach(el=>{if(!seen.has(el.dataset.pid))el.remove();});
   [...placeholderEls.keys()].forEach(n=>{if(!seen.has("seat-"+n))placeholderEls.delete(n);});
