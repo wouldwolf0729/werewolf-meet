@@ -973,13 +973,13 @@ function layoutGrid(tiles,shareTile){
     hostRows=hostTiles.length?1:0;
     tileW=(W-pad-(cols-1)*gap)/cols;
   }else{
-    // desktop / phone landscape: host tile in the LEFT column area
-    // (vertically centered), players in the right area 4 across as before
-    // (10p: 4+4+2 last row centered; 12p: 4+4+4)
-    cols=4;
-    playerRows=Math.max(1,Math.ceil(players.length/cols));
+    // desktop / phone landscape, one sequence host+players:
+    // 10p: host/1/2/3, 4/5/6/7, 8/9/10 centered
+    // 12p: host/1/2/3, 4/5/6/7, 8/9/10/11/12 (5 across, tiles shrink)
+    cols=players.length>10?5:4;
+    playerRows=3;
     hostRows=0;
-    tileW=(W-pad-cols*gap)/(cols+1); // host column + 4 player columns
+    tileW=(W-pad-(cols-1)*gap)/cols;
     if(!scrollLayout){
       const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
       const availH=H-pad-shareH-Math.max(0,playerRows-1)*gap;
@@ -993,7 +993,7 @@ function layoutGrid(tiles,shareTile){
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
   for(let i=0;i<normalRows;i++)rowDefs.push(rowH+"px");
   if(!rowDefs.length)rowDefs.push(rowH+"px");
-  const totalCols=phonePortrait?cols:cols+1;
+  const totalCols=cols;
   const sub=totalCols*2; // sub-columns so short rows can be centered
   grid.style.alignContent=scrollLayout?"start":"center";
   grid.style.justifyContent="center";
@@ -1019,22 +1019,16 @@ function layoutGrid(tiles,shareTile){
       t.el.style.gridRow=row+Math.floor(i/cols);
     });
   }else{
-    // host: left column, vertically centered beside the player rows
-    hostTiles.forEach(t=>{
-      if(!t.el)return;
-      t.el.style.gridColumn="1 / span 2";
-      t.el.style.gridRow=row+" / span "+playerRows;
-      t.el.style.height=rowH+"px";
-      t.el.style.alignSelf="center";
-    });
-    const rem=players.length%cols;
-    players.forEach((t,i)=>{
+    const seq=[...hostTiles,...players];
+    seq.forEach((t,i)=>{
       if(!t.el)return;
       t.el.style.height="";t.el.style.alignSelf="";
-      let startCol=((i%cols)+1)*2+1; // +1 tile: right of host column
-      if(rem&&i>=players.length-rem)startCol+=(cols-rem); // center last row in right area
-      t.el.style.gridColumn=startCol+" / span 2";
-      t.el.style.gridRow=row+Math.floor(i/cols);
+      const r=i<4?0:(i<8?1:2);
+      const rowCount=r<2?4:seq.length-8;
+      const c=r<2?i%4:i-8;
+      const offset=(cols-rowCount)/2; // center short rows (10p last row, 12p first rows)
+      t.el.style.gridColumn=((offset+c)*2+1)+" / span 2";
+      t.el.style.gridRow=row+r;
     });
   }
   if(stage.scrollTop!==keepScroll)stage.scrollTop=keepScroll;
