@@ -76,18 +76,25 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   background:var(--accent2);color:#fff;font-weight:900;font-size:42px;font-size:14cqw;
   display:flex;align-items:center;justify-content:center}
 .vtile .seat-badge{position:absolute;top:2cqw;left:2cqw;z-index:6;min-width:46px;min-width:15cqw;height:46px;height:15cqw;padding:0 5px;padding:0 1.6cqw;box-sizing:border-box;
-  border-radius:5px;font-weight:900;font-size:29px;font-size:9.5cqw;line-height:1;font-family:Georgia,"Times New Roman",serif;
+  border-radius:4px;font-weight:900;font-size:29px;font-size:9.5cqw;line-height:1;
+  font-family:Georgia,"Times New Roman","Songti TC",serif;
   display:flex;align-items:center;justify-content:center;
   background:
-    radial-gradient(circle at 50% 50%,transparent 51%,rgba(255,216,130,.34) 53%,transparent 56%),
-    radial-gradient(circle at 50% 50%,transparent 32%,rgba(255,216,130,.2) 34%,transparent 37%),
-    repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,196,86,.14) 0deg 2deg,transparent 2deg 18deg),
-    radial-gradient(circle at 50% 40%,#93452a,#571d11 62%,#2b0d08 100%);
-  border:2px solid #e3b341;
-  box-shadow:0 2px 8px #000c,inset 0 0 0 1px #6b4a08,inset 0 0 10px #000a,inset 0 1px 0 #ffe9a8aa}
-.vtile .seat-badge .badge-num{background:linear-gradient(180deg,#fff8d6 0%,#ffe27a 32%,#f2b52c 58%,#9a6508 82%,#ffd968 100%);
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23ffd97a' stroke-width='1.4' opacity='0.75'><circle cx='50' cy='50' r='46'/><circle cx='50' cy='50' r='38'/><circle cx='50' cy='50' r='24'/><polygon points='50,6 88,72 12,72'/><polygon points='50,94 12,28 88,28'/><polygon points='50,14 82,50 50,86 18,50'/><path d='M50 4v92M4 50h92M17 17l66 66M83 17L17 83'/></g><g fill='%23ffe9a8'><circle cx='50' cy='6' r='2.4'/><circle cx='50' cy='94' r='2.4'/><circle cx='6' cy='50' r='2.4'/><circle cx='94' cy='50' r='2.4'/></g></svg>") center/118% 118% no-repeat,
+    radial-gradient(circle at 50% 48%,rgba(255,246,200,.95) 0%,rgba(255,190,80,.55) 16%,transparent 42%),
+    radial-gradient(circle at 18% 12%,rgba(255,64,64,.85),transparent 55%),
+    radial-gradient(circle at 86% 16%,rgba(168,85,247,.9),transparent 58%),
+    radial-gradient(circle at 14% 88%,rgba(59,130,246,.9),transparent 58%),
+    radial-gradient(circle at 88% 86%,rgba(34,197,94,.8),transparent 55%),
+    repeating-conic-gradient(from 0deg at 50% 50%,rgba(255,220,140,.20) 0deg 2deg,transparent 2deg 15deg),
+    radial-gradient(circle at 50% 45%,#5b2a6e,#2a1230 58%,#12060f 100%);
+  border:3px solid #d9a72e;
+  box-shadow:0 2px 9px #000d,inset 0 0 0 1px #fff2b0,inset 0 0 0 3px #7a5208,
+    inset 0 0 14px rgba(0,0,0,.75),inset 0 2px 3px rgba(255,240,190,.8)}
+.vtile .seat-badge .badge-num{background:linear-gradient(180deg,#fffbe8 0%,#ffefa8 26%,#ffd34d 48%,#c07f10 72%,#7a4d05 86%,#ffdf7e 100%);
   -webkit-background-clip:text;background-clip:text;color:transparent;
-  filter:drop-shadow(0 2px 1px rgba(0,0,0,.85)) drop-shadow(0 0 3px rgba(255,190,60,.35))}
+  -webkit-text-stroke:1px rgba(96,54,0,.55);
+  filter:drop-shadow(0 2px 1px rgba(0,0,0,.95)) drop-shadow(0 0 4px rgba(255,196,64,.65))}
 .vtile .seat-badge.wide{font-size:23px;font-size:7.6cqw;min-width:48px;min-width:16cqw}
 .vtile.empty-tile{background:#141b29;border-color:#232f47}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
@@ -195,10 +202,17 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 .seat.dead{opacity:.5;background:#131a29}
 .seat.dead .seat-name{text-decoration:line-through}
 .seat-top{display:flex;align-items:center;gap:8px;min-width:0}
-.badge{flex:0 0 auto;min-width:38px;height:38px;padding:0 6px;border-radius:50%;
-  background:var(--accent2);color:#fff;font-weight:900;font-size:19px;
+.badge{flex:0 0 auto;min-width:38px;height:38px;padding:0 6px;border-radius:5px;box-sizing:border-box;
+  background:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><g fill='none' stroke='%23ffd97a' stroke-width='1.4' opacity='0.75'><circle cx='50' cy='50' r='46'/><circle cx='50' cy='50' r='38'/><circle cx='50' cy='50' r='24'/><polygon points='50,6 88,72 12,72'/><polygon points='50,94 12,28 88,28'/><polygon points='50,14 82,50 50,86 18,50'/><path d='M50 4v92M4 50h92M17 17l66 66M83 17L17 83'/></g><g fill='%23ffe9a8'><circle cx='50' cy='6' r='2.4'/><circle cx='50' cy='94' r='2.4'/><circle cx='6' cy='50' r='2.4'/><circle cx='94' cy='50' r='2.4'/></g></svg>") center/118% 118% no-repeat,
+    radial-gradient(circle at 20% 15%,rgba(255,64,64,.8),transparent 55%),
+    radial-gradient(circle at 85% 20%,rgba(168,85,247,.85),transparent 58%),
+    radial-gradient(circle at 15% 88%,rgba(59,130,246,.85),transparent 58%),
+    radial-gradient(circle at 50% 45%,#5b2a6e,#1c0a22 75%);
+  color:#ffe27a;text-shadow:0 2px 2px #000,0 0 5px rgba(255,196,64,.7);
+  border:2px solid #d9a72e;box-shadow:inset 0 0 0 1px #7a5208,inset 0 0 8px #000a;
+  font-family:Georgia,"Times New Roman",serif;font-weight:900;font-size:19px;
   display:flex;align-items:center;justify-content:center}
-.seat.speaking .badge{background:var(--accent);color:#1a1400}
+.seat.speaking .badge{border-color:#ffe27a;box-shadow:0 0 0 2px rgba(245,197,66,.55),inset 0 0 8px #000a}
 .seat.empty .badge{background:#33415e;color:var(--muted)}
 .seat.dead .badge{background:#3f3f46}
 .seat-name{font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1006,8 +1020,10 @@ function renderVideo(){
     const v=el.querySelector("video");
     if(v)v.style.display=showVideo?"":"none";
     const avatar=el.querySelector(".avatar");
-    avatar.style.display=showVideo?"none":"flex";
-    avatar.querySelector(".circle").textContent=p.empty?"空位":(p.seat===0?"主":(p.seat?p.seat:"？"));
+    // camera off: no blue number circle, just badge + name pill on dark tile;
+    // only truly empty seats keep the 空位 label
+    avatar.style.display=(!showVideo&&p.empty)?"flex":"none";
+    avatar.querySelector(".circle").textContent="空位";
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
     if(dead){const dn=overlay.querySelector(".dead-name");dn.textContent=p.name;
