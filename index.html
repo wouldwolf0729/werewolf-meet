@@ -321,19 +321,21 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 <div id="home">
   <h1>🐺 狼人殺視訊</h1>
   <p class="sub">狼人殺專用視訊房間：號碼座位＋發言計時＋主持人控制<br>傳連結、輸入房間碼就能加入，不用下載 App、不用帳號</p>
+  <div class="card" style="width:100%;max-width:880px;margin:0 auto 16px;padding:14px 20px 18px">
+    <label for="myName" style="margin-top:0;font-size:15px;font-weight:700;color:var(--text)">你的暱稱</label>
+    <input id="myName" maxlength="16" placeholder="例如：阿聰" autocomplete="off" style="font-size:18px;font-weight:700;text-align:center">
+  </div>
   <div id="resumeHostWrap" class="hidden" style="max-width:920px;margin:0 auto 16px">
     <button class="primary big-btn" id="resumeHostBtn" type="button" style="width:100%"></button>
   </div>
   <div class="home-grid">
     <div class="card">
       <h2>建立房間（主持人）</h2>
-      <p>選版本、填名字和你的座位號碼，就會產生房間碼給朋友加入。</p>
+      <p>選版本和你的座位號碼，就會產生房間碼給朋友加入。</p>
       <div class="mode-row">
         <button class="mode-btn" id="mode10" type="button">10 人版<br><span style="font-size:13px;font-weight:400">1–10 號</span></button>
         <button class="mode-btn on" id="mode12" type="button">12 人版<br><span style="font-size:13px;font-weight:400">1–12 號</span></button>
       </div>
-      <label for="hostName">你的暱稱</label>
-      <input id="hostName" maxlength="16" placeholder="例如：阿聰" autocomplete="off">
       <label for="hostSeat">你的座位號碼</label>
       <select id="hostSeat"></select>
       <button class="primary big-btn" id="createBtn" type="button">建立房間</button>
@@ -341,11 +343,9 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
     <div class="card">
       <h2>加入房間</h2>
-      <p>請輸入主持人給的4位數字房間碼、你的暱稱和座位號碼。</p>
+      <p>請輸入主持人給的4位數字房間碼和你的座位號碼。</p>
       <label for="joinCode">房間碼</label>
       <input id="joinCode" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="例如：0123" autocomplete="off" style="letter-spacing:6px;font-weight:700;font-size:22px;text-align:center">
-      <label for="joinName">你的暱稱</label>
-      <input id="joinName" maxlength="16" placeholder="例如：小美" autocomplete="off">
       <label for="joinSeat">你的座位號碼</label>
       <select id="joinSeat"></select>
       <button class="blue big-btn" id="joinBtn" type="button">加入房間</button>
@@ -589,9 +589,9 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   const room=(q.get("room")||"").toUpperCase().trim();
   const mode=parseInt(q.get("mode"),10);
   if(mode===10||mode===12){inviteMode=mode;fillSeatOptions($("joinSeat"),mode,true,true,1);setCreateMode(mode);}
-  if(room){$("joinCode").value=room;$("joinName").focus();}
+  if(room){$("joinCode").value=room;if(!$("myName").value)$("myName").focus();}
   const saved=localStorage.getItem("werewolf-meet-name");
-  if(saved){$("hostName").value=saved;$("joinName").value=saved;}
+  if(saved)$("myName").value=saved;
   const hr=loadHostRoom();
   const last=loadLastRoom();
   const resumeAsHost=()=>{
@@ -665,9 +665,10 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   }
 })();
 
+$("myName").addEventListener("input",()=>{const v=$("myName").value.trim();if(v)localStorage.setItem("werewolf-meet-name",v);});
 $("createBtn").onclick=()=>{
-  const name=$("hostName").value.trim(),seat=+$("hostSeat").value;
-  if(!name){$("createErr").textContent="請先填你的暱稱";return;}
+  const name=$("myName").value.trim(),seat=+$("hostSeat").value;
+  if(!name){$("createErr").textContent="請先在最上面填你的暱稱";$("myName").focus();window.scrollTo(0,0);return;}
   localStorage.setItem("werewolf-meet-name",name);
   hostResumed=false;hostOpenedOnce=false;me={role:"host",name:name,seat:seat,code:makeCode(),mode:createMode};
   state=defaultState(createMode,seat,name);
@@ -675,9 +676,9 @@ $("createBtn").onclick=()=>{
 };
 $("joinBtn").onclick=()=>{
   const code=$("joinCode").value.trim();
-  const name=$("joinName").value.trim(),seat=+$("joinSeat").value;
+  const name=$("myName").value.trim(),seat=+$("joinSeat").value;
   if(!/^\d{4}$/.test(code)){$("joinErr").textContent="請輸入主持人給的4位數字房間碼";return;}
-  if(!name){$("joinErr").textContent="請先填你的暱稱";return;}
+  if(!name){$("joinErr").textContent="請先在最上面填你的暱稱";$("myName").focus();window.scrollTo(0,0);return;}
   localStorage.setItem("werewolf-meet-name",name);
   me={role:"guest",name:name,seat:seat,code:code,mode:inviteMode||12};
   state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
