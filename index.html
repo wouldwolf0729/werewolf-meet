@@ -258,9 +258,9 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     </div>
     <div class="card">
       <h2>加入房間</h2>
-      <p>輸入主持人給的房間碼、你的暱稱和座位號碼。</p>
+      <p>請輸入主持人給的4位數字房間碼、你的暱稱和座位號碼。</p>
       <label for="joinCode">房間碼</label>
-      <input id="joinCode" maxlength="12" placeholder="例如：K7M2QX9A" autocomplete="off" style="text-transform:uppercase;letter-spacing:2px;font-weight:700">
+      <input id="joinCode" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="例如：0123" autocomplete="off" style="letter-spacing:6px;font-weight:700;font-size:22px;text-align:center">
       <label for="joinName">你的暱稱</label>
       <input id="joinName" maxlength="16" placeholder="例如：小美" autocomplete="off">
       <label for="joinSeat">你的座位號碼</label>
@@ -406,7 +406,7 @@ let currentServer=null, audioMuted=true;
 let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
 let createMode=12, inviteMode=null;
-let guestGotState=false, helloTimer=null;
+let guestGotState=false, helloTimer=null, hostResumed=false;
 const seenSyncIds=new Set();
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
@@ -414,9 +414,8 @@ function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show")
 function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function fmt(sec){sec=Math.max(0,Math.ceil(sec));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
 function displayName(seat,name){return seat===0?"主持｜"+name:seat+"號｜"+name;}
-function makeCode(){const chars="ABCDEFGHJKMNPQRSTUVWXYZ23456789";let s="";
-  const buf=new Uint32Array(8);crypto.getRandomValues(buf);
-  for(let i=0;i<8;i++)s+=chars[buf[i]%chars.length];return s;}
+function makeCode(){const buf=new Uint32Array(1);crypto.getRandomValues(buf);
+  return String(buf[0]%10000).padStart(4,"0");}
 function hostPeerId(code){return "werewolf-meet-"+code.toLowerCase();}
 function jitsiRoom(code){return "LangRenShaShiXun-WerewolfMeet-"+code;}
 function defaultState(mode,hostSeat,hostName){
@@ -468,7 +467,7 @@ fillSeatOptions($("hostSeat"),12,false,true);fillSeatOptions($("joinSeat"),12);
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
     $("resumeHostBtn").onclick=()=>{
-      me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode};
+      hostResumed=true;me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode};
       state=(hr.state&&hr.state.seats)?hr.state:defaultState(hr.mode,hr.seat,hr.name);
       state.mode=hr.mode;
       if(!SERVERS.includes(state.server))state.server=SERVERS[0];
@@ -489,14 +488,14 @@ $("createBtn").onclick=()=>{
   const name=$("hostName").value.trim(),seat=+$("hostSeat").value;
   if(!name){$("createErr").textContent="請先填你的暱稱";return;}
   localStorage.setItem("werewolf-meet-name",name);
-  me={role:"host",name:name,seat:seat,code:makeCode(),mode:createMode};
+  hostResumed=false;hostOpenedOnce=false;me={role:"host",name:name,seat:seat,code:makeCode(),mode:createMode};
   state=defaultState(createMode,seat,name);
   enterRoom();startHostPeer();saveHostRoom();
 };
 $("joinBtn").onclick=()=>{
-  const code=$("joinCode").value.toUpperCase().trim();
+  const code=$("joinCode").value.trim();
   const name=$("joinName").value.trim(),seat=+$("joinSeat").value;
-  if(code.length<4){$("joinErr").textContent="請輸入主持人給的房間碼";return;}
+  if(!/^\d{4}$/.test(code)){$("joinErr").textContent="請輸入主持人給的4位數字房間碼";return;}
   if(!name){$("joinErr").textContent="請先填你的暱稱";return;}
   localStorage.setItem("werewolf-meet-name",name);
   me={role:"guest",name:name,seat:seat,code:code,mode:inviteMode||12};
@@ -733,7 +732,7 @@ function updateToolbar(){
   const mic=$("micBtn"),cam=$("camBtn");
   mic.innerHTML=(audioMuted?"🔇":"🎤")+"<span>麥克風</span>";
   mic.classList.toggle("off",audioMuted);
-  const camOff=!localTracks.video||localTracks.video.isMuted();
+  const camOff=!trackAlive(localTracks.video)||localTracks.video.isMuted();
   cam.innerHTML=(camOff?"🚫":"📷")+"<span>鏡頭</span>";
   cam.classList.toggle("off",camOff);
   $("shareBtn").classList.toggle("on",sharing);
@@ -744,7 +743,7 @@ function syncLocalTile(){
   p.audioTrack=localTracks.audio||null;
   p.videoTrack=localTracks.video||null;
   p.audioMuted=audioMuted;
-  p.videoMuted=!localTracks.video||localTracks.video.isMuted();
+  p.videoMuted=!trackAlive(localTracks.video)||localTracks.video.isMuted();
   p.hand=localHand;
   if(p.el){attachVideo(p);}
   renderVideo();
@@ -960,36 +959,77 @@ function muteEveryone(){
 }
 
 /* ---------------- video toolbar ---------------- */
-$("micBtn").onclick=async()=>{
-  if(!localTracks.audio){
-    try{
-      const tracks=await JitsiMeetJS.createLocalTracks({devices:["audio"]});
-      localTracks.audio=tracks[0];
-      if(jitsiConference)await jitsiConference.addTrack(localTracks.audio);
-    }catch(e){toast("麥克風權限沒有開啟，請在瀏覽器允許使用麥克風");return;}
+function trackAlive(t){
+  if(!t)return false;
+  try{if(t.disposed)return false;}catch(e){}
+  try{const raw=t.getTrack&&t.getTrack();if(raw&&raw.readyState==="ended")return false;}catch(e){}
+  return true;
+}
+let micBusy=false,camBusy=false;
+async function recreateTrack(kind){
+  const opts=kind==="video"
+    ?{devices:["video"],constraints:{video:{height:{ideal:480,max:480,min:180},
+        width:{ideal:854,max:854,min:320},facingMode:"user"}}}
+    :{devices:["audio"]};
+  const tracks=await JitsiMeetJS.createLocalTracks(opts);
+  const nt=tracks[0];if(!nt)throw new Error("no track");
+  const old=localTracks[kind];
+  if(jitsiConference){
+    if(old&&jitsiConference.replaceTrack)await jitsiConference.replaceTrack(old,nt);
+    else await jitsiConference.addTrack(nt);
   }
+  localTracks[kind]=nt;
+  if(old&&old!==nt){try{old.dispose();}catch(e){}}
+  return nt;
+}
+async function toggleMic(){
+  if(micBusy)return;micBusy=true;
   try{
-    if(localTracks.audio.isMuted())await localTracks.audio.unmute();
-    else await localTracks.audio.mute();
-  }catch(e){}
-  audioMuted=localTracks.audio.isMuted();syncLocalTile();
-};
-$("camBtn").onclick=async()=>{
-  if(!localTracks.video){
-    try{
-      const tracks=await JitsiMeetJS.createLocalTracks({devices:["video"],
-        constraints:{video:{height:{ideal:480,max:480,min:180},width:{ideal:854,max:854,min:320},facingMode:"user"}}});
-      localTracks.video=tracks[0];
-      if(jitsiConference)await jitsiConference.addTrack(localTracks.video);
-    }catch(e){toast("鏡頭權限沒有開啟，請在瀏覽器允許使用鏡頭");return;}
-    syncLocalTile();return;
-  }
+    const t=localTracks.audio;
+    if(t&&trackAlive(t)&&!t.isMuted()){
+      try{await t.mute();}catch(e){}
+      if(!t.isMuted()){ // mute failed: drop the track so others truly cannot hear
+        if(jitsiConference){try{await jitsiConference.removeTrack(t);}catch(e){}}
+        try{t.dispose();}catch(e){}delete localTracks.audio;
+      }
+      audioMuted=true;
+    }else{
+      let ok=false;
+      if(t&&trackAlive(t)){try{await t.unmute();ok=!t.isMuted();}catch(e){}}
+      if(!ok){
+        try{const nt=await recreateTrack("audio");if(nt.isMuted())await nt.unmute();ok=!nt.isMuted();}
+        catch(e){toast("麥克風權限沒有開啟，請在瀏覽器允許使用麥克風後再按一次");}
+      }
+      audioMuted=!ok;
+      if(ok)toast("麥克風已開啟");
+    }
+  }finally{micBusy=false;syncLocalTile();}
+}
+async function toggleCamera(){
+  if(camBusy)return;camBusy=true;
   try{
-    if(localTracks.video.isMuted())await localTracks.video.unmute();
-    else await localTracks.video.mute();
-  }catch(e){}
-  syncLocalTile();
-};
+    const t=localTracks.video;
+    if(t&&trackAlive(t)&&!t.isMuted()){
+      try{await t.mute();}catch(e){}
+      if(!t.isMuted()){
+        if(jitsiConference){try{await jitsiConference.removeTrack(t);}catch(e){}}
+        try{t.dispose();}catch(e){}delete localTracks.video;
+      }
+      toast("鏡頭已關閉");
+    }else{
+      let ok=false;
+      if(t&&trackAlive(t)){try{await t.unmute();ok=!t.isMuted();}catch(e){}}
+      if(!ok){
+        // muted/ended track would not come back: rebuild it and swap into conference
+        try{const nt=await recreateTrack("video");if(nt.isMuted())await nt.unmute();ok=!nt.isMuted();}
+        catch(e){toast("鏡頭權限沒有開啟，請在瀏覽器允許使用鏡頭後再按一次");}
+      }
+      if(ok)toast("鏡頭已開啟");
+    }
+  }finally{camBusy=false;syncLocalTile();}
+}
+$("micBtn").onclick=toggleMic;
+$("camBtn").onclick=toggleCamera;
 async function stopShare(){
   const t=localTracks.desktop;
   sharing=false;delete localTracks.desktop;
@@ -1150,8 +1190,13 @@ function startHostPeer(){
   peer.on("disconnected",()=>{try{peer.reconnect();}catch(e){}});
   peer.on("error",err=>{
     if(err.type==="unavailable-id"){
-      // same room code must survive host re-entry; retry instead of regenerating
-      setTimeout(()=>{if(me&&me.role==="host")startHostPeer();},2500);
+      if(!hostResumed&&!hostOpenedOnce&&Object.keys(guestConns).length===0){
+        // 4-digit code already taken by another host: pick a new one
+        me.code=makeCode();$("roomCodeText").textContent=me.code;saveHostRoom();
+        toast("房間碼已被使用，新的房間碼是 "+me.code);
+        startJitsi(state.server);
+      }
+      setTimeout(()=>{if(me&&me.role==="host")startHostPeer();},1200);
     }
     else if(err.type==="network"||err.type==="server-error"||err.type==="socket-error"){
       setTimeout(()=>{try{if(peer&&peer.disconnected)peer.reconnect();}catch(e){}},3000);
