@@ -155,6 +155,15 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #videoToolbar button.on span{color:#5c4a00}
 #videoToolbar button.leave{background:var(--red);color:#fff}
 #videoToolbar button.leave span{color:#ffe1e1}
+#recBadge{position:absolute;left:10px;top:10px;z-index:9;background:rgba(0,0,0,.72);
+  color:#fff;border:1px solid #ff4d4d;border-radius:999px;padding:6px 12px;
+  font-size:14px;font-weight:800;display:none;align-items:center;gap:7px}
+#recBadge.on{display:flex}
+#recBadge .dot{width:11px;height:11px;border-radius:50%;background:#ff2d2d;
+  animation:recBlink 1.1s infinite}
+@keyframes recBlink{0%,100%{opacity:1}50%{opacity:.25}}
+#recBtn.on{background:var(--red);color:#fff}
+#recBtn.on span{color:#ffe1e1}
 #chatPanel{position:absolute;right:10px;bottom:10px;z-index:8;width:min(340px,calc(100% - 20px));
   height:min(430px,70%);background:rgba(17,24,39,.97);border:1px solid var(--line);border-radius:16px;
   display:flex;flex-direction:column;overflow:hidden;box-shadow:0 12px 40px #000c}
@@ -556,6 +565,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
     <div id="videoWrap">
       <div id="videoStage"><div id="videoGrid"></div></div>
       <button type="button" id="stageFullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
+      <div id="recBadge"><span class="dot"></span><span id="recBadgeText">錄影中 00:00</span></div>
       <div id="chatPanel" class="hidden">
         <div class="chat-head"><span>💬 聊天</span><button type="button" class="small ghost" id="chatClose">關閉</button></div>
         <div id="chatMsgs"></div>
@@ -664,6 +674,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
         <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，去「座位」面板拉他那列的音量到 0。設定會記住。</div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
+        <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止並下載檔案到這台裝置。錄影時全房會看到紅點提示。手機錄久了檔案會很大、也比較耗電。</div>
         <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
       </div>
@@ -681,6 +692,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
         <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
         <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
+        <button type="button" id="recBtn" title="錄影">⏺<span>錄影</span></button>
         <button type="button" id="leaveVideoBtn" class="leave" title="離開會議">📞<span>離開</span></button>
       </div>
     <div id="tabbar">
@@ -805,8 +817,12 @@ function normalizeState(st){
   if(!st.mainHost||!st.mainHost.name){
     const mh=st.hosts.find(h=>h.main);
     if(mh)st.mainHost={name:mh.name,seat:0};
-    else for(const k of Object.keys(st.seats))
-      if(st.seats[k]&&(st.seats[k].main||st.seats[k].host)){st.mainHost={name:st.seats[k].name,seat:+k};break;}
+    else{
+      const sm=(st.spectators||[]).find(x=>x.main);
+      if(sm)st.mainHost={name:sm.name,seat:-1};
+      else for(const k of Object.keys(st.seats))
+        if(st.seats[k]&&(st.seats[k].main||st.seats[k].host)){st.mainHost={name:st.seats[k].name,seat:+k};break;}
+    }
   }
   // at most ONE host seat per room (main host wins over a guest host seat)
   if(st.hosts.length>1){
@@ -936,7 +952,7 @@ function saveHostRoom(){
 }
 function loadHostRoom(){
   try{const r=JSON.parse(localStorage.getItem("werewolf-meet-host")||"null");
-    if(r&&r.code&&r.name&&(r.mode===10||r.mode===12)&&r.seat>=0&&r.seat<=r.mode)return r;}catch(e){}
+    if(r&&r.code&&r.name&&(r.mode===10||r.mode===12)&&r.seat>=-1&&r.seat<=r.mode)return r;}catch(e){}
   return null;
 }
 function saveLastRoom(){
@@ -987,13 +1003,17 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   const hr=loadHostRoom();
   const last=loadLastRoom();
   const resumeAsHost=()=>{
-    hostResumed=true;me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode};
+    hostResumed=true;me={role:"host",name:hr.name,seat:hr.seat,code:hr.code,mode:hr.mode,spectator:hr.seat===-1};
     state=normalizeState((hr.state&&hr.state.seats)?hr.state:defaultState(hr.mode,hr.seat,hr.name));
     state.mode=hr.mode;
     if(!SERVERS.includes(state.server))state.server=SERVERS[0];
     Object.keys(state.seats).forEach(k=>{state.seats[k].online=false;});
     state.hosts.forEach(h=>{h.online=false;});
-    if(hr.seat===0){
+    if(hr.seat===-1){
+      let sp=state.spectators.find(x=>x.name===hr.name);
+      if(!sp){sp={name:hr.name,deviceId:deviceId};state.spectators.push(sp);}
+      sp.main=true;sp.online=true;state.mainHost={name:hr.name,seat:-1};
+    }else if(hr.seat===0){
       let mh=state.hosts.find(h=>h.name===hr.name);
       if(!mh){mh={name:hr.name,hand:false};state.hosts.unshift(mh);}
       mh.main=true;mh.online=true;
@@ -1055,7 +1075,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   }
   if(last&&last.role==="host"&&hr&&hr.code===last.code){
     $("resumeHostWrap").classList.remove("hidden");
-    $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
+    $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===-1?"觀戰主持":hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
     $("resumeHostBtn").onclick=resumeAsHost;
   }else if(last){
     $("resumeHostWrap").classList.remove("hidden");
@@ -1166,6 +1186,7 @@ function setSync(kind,text){
   $("syncText").textContent=text;
 }
 function leaveRoom(forget){
+  if(typeof recState!=="undefined"&&recState)stopRecording();
   unlockScreenOrient(); // leaving: release landscape/portrait lock
   try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
   if(forget){try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}}
@@ -1302,7 +1323,7 @@ function closeMoreMenu(){
 }
 function arrangeBottomBar(){
   const tb=$("videoToolbar"),menu=$("moreMenu"),tabs=$("tabbar");
-  const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn")]; // fullscreen lives only top-right of the video area
+  const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn"),$("recBtn")]; // fullscreen lives only top-right of the video area
   const tabBtns=[...document.querySelectorAll("[data-tab]")];
   applyOrientClass();
   if(effPortrait()){
@@ -3019,6 +3040,341 @@ $("chatForm").onsubmit=e=>{
   else sendSync({type:"chat",msg:msg});
 };
 
+
+/* ---------------- recording （錄影） ----------------
+   Records the whole room on THIS device: a canvas composites every
+   seat tile (host + players + shared screen, out stamp, night cover,
+   timer bar) and WebAudio mixes every open microphone (mine only
+   while my mic is on; anyone muted is simply not heard, exactly as
+   in the room). Stop downloads the file (mp4 where the browser
+   supports it, otherwise webm). The room is notified with a red
+   badge so nobody is recorded secretly. No screen-capture permission
+   is needed because we composite the tiles we already receive. */
+let recState=null; // {recorder,chunks,canvas,ctx2d,stream,audioCtx,dest,sources:Map,raf,timer,startAt,mime,ext}
+const remoteRecBadges=new Map(); // deviceId -> {who,at}
+function recMimePick(){
+  if(typeof MediaRecorder==="undefined")return null;
+  const cands=[
+    ["video/mp4;codecs=avc1,mp4a.40.2","mp4"],
+    ["video/mp4","mp4"],
+    ["video/webm;codecs=vp9,opus","webm"],
+    ["video/webm;codecs=vp8,opus","webm"],
+    ["video/webm","webm"]];
+  for(const [m,ext] of cands){
+    try{if(MediaRecorder.isTypeSupported(m))return{mime:m,ext:ext};}catch(e){}
+  }
+  return{mime:"",ext:"webm"};
+}
+function recFmt(sec){
+  sec=Math.max(0,Math.floor(sec));
+  const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),s2=sec%60;
+  const mm=String(m).padStart(2,"0"),ss=String(s2).padStart(2,"0");
+  return h?h+":"+mm+":"+ss:mm+":"+ss;
+}
+function updateRecUI(){
+  const btn=$("recBtn"),badge=$("recBadge"),txt=$("recBadgeText");
+  const mine=!!recState;
+  if(btn){
+    btn.classList.toggle("on",mine);
+    btn.innerHTML=mine?"⏹<span>停止錄影</span>":"⏺<span>錄影</span>";
+  }
+  const others=[...remoteRecBadges.values()];
+  if(badge&&txt){
+    if(mine){
+      badge.classList.add("on");
+      txt.textContent="錄影中 "+recFmt((Date.now()-recState.startAt)/1000);
+    }else if(others.length){
+      badge.classList.add("on");
+      txt.textContent=others.map(o=>o.who).join("、")+" 錄影中";
+    }else badge.classList.remove("on");
+  }
+}
+function recNotify(on){
+  try{sendSync({type:"recording",on:!!on,who:displayName(me.seat,me.name),
+    fromDevice:deviceId});}catch(e){}
+}
+function handleRecordingMsg(data,via){
+  if(!data||data.fromDevice===deviceId)return;
+  if(data.on){
+    remoteRecBadges.set(data.fromDevice,{who:String(data.who||"有人"),at:Date.now()});
+    toast("🔴 "+String(data.who||"有人")+" 開始錄影了");
+  }else{
+    remoteRecBadges.delete(data.fromDevice);
+    toast(String(data.who||"有人")+" 停止錄影");
+  }
+  updateRecUI();
+  if(via==="peer"&&me&&me.role==="host")
+    sendSync({type:"recording",on:!!data.on,who:data.who,fromDevice:data.fromDevice});
+}
+/* draw one tile into the recording canvas */
+function recDrawTile(c,x,y,w,h,t){
+  c.save();
+  c.beginPath();
+  const r=Math.min(14,w*0.04);
+  if(c.roundRect)c.roundRect(x,y,w,h,r);else c.rect(x,y,w,h);
+  c.clip();
+  c.fillStyle="#131c2e";c.fillRect(x,y,w,h);
+  const occ=(state&&t.seat>=1&&state.seats)?state.seats[t.seat]:null;
+  const dead=!!(occ&&occ.alive===false&&!t.empty);
+  const media=(state&&state.media&&t.seat!==null&&t.seat!==undefined&&!t.empty)
+    ?state.media[mediaKey(t.seat,t.name)]:null;
+  const camOff=t.empty||t.videoMuted||(media&&media.camOff)||!t.videoTrack;
+  const v=(t.el&&t.el.querySelector)?t.el.querySelector("video"):null;
+  if(!dead&&!camOff&&v&&v.readyState>=2&&v.videoWidth>0){
+    // cover-fit like the on-screen tile (share screen: contain)
+    const contain=t.kind==="screen";
+    const scale=contain?Math.min(w/v.videoWidth,h/v.videoHeight)
+                       :Math.max(w/v.videoWidth,h/v.videoHeight);
+    const dw=v.videoWidth*scale,dh=v.videoHeight*scale;
+    try{c.drawImage(v,x+(w-dw)/2,y+(h-dh)/2,dw,dh);}catch(e){}
+  }else if(t.empty){
+    c.fillStyle="#5b6b84";c.font="700 "+Math.round(h*0.16)+"px sans-serif";
+    c.textAlign="center";c.textBaseline="middle";
+    c.fillText("空 位",x+w/2,y+h/2);
+  }
+  if(dead){
+    c.fillStyle="rgba(8,10,14,.88)";c.fillRect(x,y,w,h);
+    c.strokeStyle="rgba(255,255,255,.07)";c.lineWidth=1;
+    for(let d=-h;d<w+h;d+=16){
+      c.beginPath();c.moveTo(x+d,y);c.lineTo(x+d+h,y+h);c.stroke();
+      c.beginPath();c.moveTo(x+d+h,y);c.lineTo(x+d,y+h);c.stroke();
+    }
+    c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
+    let fs=Math.round(h*0.30);
+    c.font="900 "+fs+"px sans-serif";
+    while(fs>14&&c.measureText(t.name).width>w*0.86){
+      fs-=2;c.font="900 "+fs+"px sans-serif";}
+    c.fillText(t.name,x+w/2,y+h/2);
+    c.save();
+    c.translate(x+w*0.72,y+h*0.78);c.rotate(-0.19);
+    c.strokeStyle="rgba(255,52,44,.92)";c.lineWidth=Math.max(3,h*0.02);
+    const sw=w*0.34,sh=h*0.20;
+    c.strokeRect(-sw/2,-sh/2,sw,sh);
+    c.fillStyle="rgba(255,52,44,.95)";
+    c.font="900 "+Math.round(sh*0.62)+"px sans-serif";
+    c.fillText("淘 汰",0,1);
+    c.restore();
+  }
+  // seat badge
+  if(t.kind!=="screen"&&t.seat!==null&&t.seat!==undefined&&t.seat>=0){
+    const bs=Math.max(26,Math.min(44,h*0.20));
+    c.fillStyle="#171208";c.fillRect(x+6,y+6,bs,bs);
+    c.strokeStyle="#c9a227";c.lineWidth=2;c.strokeRect(x+6,y+6,bs,bs);
+    c.fillStyle="#f2c94c";c.textAlign="center";c.textBaseline="middle";
+    c.font="900 "+Math.round(bs*0.55)+"px sans-serif";
+    c.fillText(t.seat===0?"主":String(t.seat),x+6+bs/2,y+6+bs/2+1);
+  }
+  // name pill
+  if(!t.empty&&!dead&&t.kind!=="screen"){
+    const label=displayName(t.seat,t.name)+
+      ((t.audioMuted||(media&&media.micOff))?" 🔇":"");
+    c.font="700 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
+    const tw=c.measureText(label).width+18;
+    c.fillStyle="rgba(0,0,0,.62)";
+    const ph=Math.max(22,h*0.14);
+    if(c.roundRect){c.beginPath();c.roundRect(x+6,y+h-ph-6,tw,ph,ph/2);c.fill();}
+    else c.fillRect(x+6,y+h-ph-6,tw,ph);
+    c.fillStyle="#fff";c.textAlign="left";c.textBaseline="middle";
+    c.fillText(label,x+15,y+h-ph/2-5);
+  }
+  if(t.hand){
+    c.font=Math.round(h*0.18)+"px sans-serif";
+    c.textAlign="right";c.textBaseline="top";
+    c.fillText("✋",x+w-8,y+6);
+  }
+  c.restore();
+  // speaking / timer-speaker frames
+  const isSpeaker=state&&t.seat>=1&&state.speaker===t.seat;
+  const talking=t.seat!==null&&t.seat!==undefined&&t.seat>=0&&
+    typeof isTalking==="function"&&isTalking(t.seat,t.name);
+  if(isSpeaker||talking){
+    c.save();
+    c.strokeStyle=isSpeaker?"#f2c94c":"#a8c7fa";
+    c.lineWidth=isSpeaker?5:4;
+    c.strokeRect(x+2,y+2,w-4,h-4);
+    c.restore();
+  }
+}
+function recDrawFrame(){
+  if(!recState)return;
+  const c=recState.ctx2d,W=recState.canvas.width,H=recState.canvas.height;
+  c.fillStyle="#0b1220";c.fillRect(0,0,W,H);
+  // top bar: room + timer
+  const barH=54;
+  c.fillStyle="#101827";c.fillRect(0,0,W,barH);
+  c.fillStyle="#fff";c.textAlign="left";c.textBaseline="middle";
+  c.font="800 24px sans-serif";
+  c.fillText("🐺 狼人殺視訊　房間碼 "+(me?me.code:""),18,barH/2);
+  let speakerTxt="尚未指定發言者",timeTxt="2:00";
+  try{
+    const sl=$("speakerLabel");if(sl)speakerTxt=sl.textContent||speakerTxt;
+    timeTxt=fmt(remainingNow());
+  }catch(e){}
+  c.textAlign="center";c.font="700 23px sans-serif";
+  c.fillText(speakerTxt,W/2,barH/2);
+  c.textAlign="right";c.font="900 34px sans-serif";
+  c.fillStyle=(state&&state.timer&&(state.timer.running||state.timer.finished)&&
+    remainingNow()<=10)?"#ff5252":"#fff";
+  c.fillText(timeTxt,W-18,barH/2);
+  // red dot + elapsed
+  c.fillStyle="#ff2d2d";c.beginPath();
+  c.arc(W-150,barH/2,7,0,Math.PI*2);c.fill();
+  c.fillStyle="#fff";c.textAlign="right";c.font="700 20px sans-serif";
+  c.fillText(recFmt((Date.now()-recState.startAt)/1000),W-165,barH/2);
+  if(state&&state.night){
+    c.fillStyle="#03060f";c.fillRect(0,barH,W,H-barH);
+    c.textAlign="center";c.fillStyle="#fff";
+    c.font="900 54px sans-serif";
+    c.fillText("🌙 天黑請閉眼",W/2,H/2);
+  }else{
+    const tiles=tileList();
+    const share=tiles.find(t=>t.kind==="screen")||null;
+    const normal=tiles.filter(t=>t!==share);
+    const mode=(state&&state.mode)||12;
+    const cols=mode>10?5:4;
+    const gap=8,pad=10;
+    let top=barH+pad;
+    if(share){
+      const sh=Math.round((H-barH)*0.52);
+      recDrawTile(c,pad,top,W-pad*2,sh,share);
+      top+=sh+gap;
+    }
+    const rows=Math.ceil(normal.length/cols);
+    const availH=H-top-pad;
+    let tw=(W-pad*2-gap*(cols-1))/cols;
+    let th=tw*9/16;
+    if(th*rows+gap*(rows-1)>availH){
+      th=(availH-gap*(rows-1))/rows;tw=th*16/9;
+    }
+    normal.forEach((t,i)=>{
+      const row=Math.floor(i/cols),col=i%cols;
+      const inRow=Math.min(cols,normal.length-row*cols);
+      const rowW=inRow*tw+(inRow-1)*gap;
+      const x=(W-rowW)/2+col*(tw+gap);
+      const y=top+row*(th+gap);
+      recDrawTile(c,x,y,tw,th,t);
+    });
+  }
+  recState.raf=requestAnimationFrame(recDrawFrame);
+}
+/* keep the audio mix in sync with who is in the room and unmuted:
+   a muted mic sends silence / is skipped, so it is never recorded */
+function recSyncAudioSources(){
+  if(!recState)return;
+  const want=new Map(); // key -> raw track
+  const addRaw=(key,jitsiTrack)=>{
+    if(!jitsiTrack)return;
+    let raw=null;
+    try{raw=jitsiTrack.getTrack&&jitsiTrack.getTrack();}catch(e){}
+    if(raw&&raw.readyState!=="ended"&&raw.enabled)want.set(key,raw);
+  };
+  if(!audioMuted&&auxMode!=="cam"&&!isSpectator())
+    addRaw("local",localTracks.audio);
+  participants.forEach(p=>{
+    if(p.isLocal||p.kind!=="camera"||p.audioMuted)return;
+    addRaw(p.id,p.audioTrack);
+  });
+  // drop gone / muted / replaced
+  [...recState.sources.entries()].forEach(([key,rec])=>{
+    const raw=want.get(key);
+    if(!raw||raw.id!==rec.rawId){
+      try{rec.source.disconnect();}catch(e){}
+      recState.sources.delete(key);
+    }
+  });
+  want.forEach((raw,key)=>{
+    if(recState.sources.has(key))return;
+    try{
+      const source=recState.audioCtx.createMediaStreamSource(
+        new MediaStream([raw]));
+      source.connect(recState.dest); // mix only, never to speakers
+      recState.sources.set(key,{rawId:raw.id,source:source});
+    }catch(e){}
+  });
+}
+async function startRecording(){
+  if(recState||!me)return;
+  const pick=recMimePick();
+  if(!pick||typeof HTMLCanvasElement==="undefined"||
+     !HTMLCanvasElement.prototype.captureStream){
+    toast("這個瀏覽器不支援錄影，請用 Chrome 或 Safari 新版再試");
+    return;
+  }
+  try{
+    const canvas=document.createElement("canvas");
+    canvas.width=1280;canvas.height=720;
+    const ctx2d=canvas.getContext("2d");
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)throw new Error("no audio context");
+    const audioCtx=new AC();
+    if(audioCtx.state==="suspended")await audioCtx.resume();
+    const dest=audioCtx.createMediaStreamDestination();
+    const stream=new MediaStream();
+    canvas.captureStream(30).getVideoTracks()
+      .forEach(t=>stream.addTrack(t));
+    dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
+    const opts={videoBitsPerSecond:2500000,audioBitsPerSecond:128000};
+    if(pick.mime)opts.mimeType=pick.mime;
+    const recorder=new MediaRecorder(stream,opts);
+    recState={recorder:recorder,chunks:[],canvas:canvas,ctx2d:ctx2d,
+      stream:stream,audioCtx:audioCtx,dest:dest,sources:new Map(),
+      raf:0,timer:null,startAt:Date.now(),ext:pick.ext};
+    recorder.ondataavailable=e=>{
+      if(e.data&&e.data.size)recState&&recState.chunks.push(e.data);};
+    recorder.onstop=()=>finishRecording();
+    recorder.onerror=()=>{toast("錄影出錯，已停止");stopRecording();};
+    recDrawFrame();
+    recSyncAudioSources();
+    recorder.start(1000);
+    recState.timer=setInterval(()=>{
+      recSyncAudioSources();updateRecUI();
+    },500);
+    updateRecUI();
+    recNotify(true);
+    toast("🔴 錄影開始：錄房間畫面＋所有人開麥的聲音，再按一次停止並下載");
+  }catch(e){
+    recState=null;updateRecUI();
+    toast("錄影開不起來（瀏覽器不支援或效能不足），請換 Chrome 再試");
+  }
+}
+function stopRecording(){
+  if(!recState)return;
+  const rs=recState;
+  clearInterval(rs.timer);
+  cancelAnimationFrame(rs.raf);
+  recNotify(false);
+  try{
+    if(rs.recorder.state!=="inactive")rs.recorder.stop();
+    else finishRecording();
+  }catch(e){finishRecording();}
+}
+function finishRecording(){
+  if(!recState)return;
+  const rs=recState;recState=null;
+  clearInterval(rs.timer);cancelAnimationFrame(rs.raf);
+  rs.sources.forEach(rec=>{try{rec.source.disconnect();}catch(e){}});
+  try{rs.stream.getTracks().forEach(t=>t.stop());}catch(e){}
+  try{rs.audioCtx.close();}catch(e){}
+  updateRecUI();
+  const type=rs.ext==="mp4"?"video/mp4":"video/webm";
+  const blob=new Blob(rs.chunks,{type:type});
+  if(!blob.size){toast("錄影沒有錄到內容");return;}
+  const d=new Date();
+  const pad2=n=>String(n).padStart(2,"0");
+  const name="狼人殺視訊_"+(me?me.code:"房間")+"_"+d.getFullYear()+
+    pad2(d.getMonth()+1)+pad2(d.getDate())+"_"+pad2(d.getHours())+
+    pad2(d.getMinutes())+pad2(d.getSeconds())+"."+rs.ext;
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;a.download=name;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  const mb=(blob.size/1048576).toFixed(1);
+  toast("錄影已停止，檔案下載中："+name+"（約 "+mb+" MB）");
+}
+$("recBtn").onclick=()=>{if(recState)stopRecording();else startRecording();};
+window.addEventListener("beforeunload",()=>{if(recState)recNotify(false);});
+
 /* ---------------- sync: Jitsi conference channels + PeerJS backup ----------------
    Primary path rides the video server (conference text message via XMPP MUC +
    endpoint message via bridge channel), so it works across networks where a
@@ -3415,7 +3771,7 @@ function openTransfer(seat,name){
   if(seat===me.seat&&name===me.name)return;
   transferCtx={seat:seat,name:name};
   $("transferTitle").textContent="移交主持人給 "+displayName(seat,name)+"？";
-  $("transferSub").textContent="移交後對方取得主持權限（計時、調座位、全員靜音、標記出局、全部復活、天黑、踢觀戰、切伺服器），同步也改由對方裝置主持。你變一般玩家（座位不變）或觀戰，之後對方也可以再移交回來。";
+  $("transferSub").textContent="移交後對方取得主持權限（計時、調座位、全員靜音、標記出局、全部復活、天黑、踢觀戰、切伺服器），同步也改由對方裝置主持。"+(seat===-1?"對方維持觀戰身分主持（不開鏡頭、不占座位）。":"")+"你變一般玩家（座位不變）或觀戰，之後對方也可以再移交回來。";
   $("transferPrompt").classList.remove("hidden");
 }
 function closeTransfer(){$("transferPrompt").classList.add("hidden");transferCtx=null;}
@@ -3428,11 +3784,20 @@ function applyTransferToState(st,t){
   st.mainHost={name:t.toName,seat:t.toSeat};
   (st.hosts||[]).forEach(h=>{h.main=false;});
   Object.values(st.seats||{}).forEach(o=>{if(o){o.main=false;o.host=false;}});
-  // recipient becomes main host
-  if(t.toSeat===0){if(st.hosts[0]){st.hosts[0].main=true;st.hosts[0].control=true;st.hosts[0].online=true;}}
+  (st.spectators||[]).forEach(x=>{x.main=false;});
+  // recipient becomes main host (spectator recipient keeps spectating,
+  // just gains host control; they can transfer back the same way)
+  if(t.toSeat===-1){
+    let sp=(st.spectators||[]).find(x=>x.name===t.toName);
+    if(!sp){sp={name:t.toName,online:true,deviceId:t.toDevice||""};st.spectators.push(sp);}
+    sp.main=true;sp.online=true;
+  }
+  else if(t.toSeat===0){if(st.hosts[0]){st.hosts[0].main=true;st.hosts[0].control=true;st.hosts[0].online=true;}}
   else if(st.seats[t.toSeat]){st.seats[t.toSeat].main=true;st.seats[t.toSeat].host=true;st.seats[t.toSeat].online=true;}
   // old host demotes
-  if(t.oldBecome==="spectator"){
+  if(t.oldBecome==="spectator"&&t.fromSeat===-1){
+    // already spectating: just loses host control (main cleared above)
+  }else if(t.oldBecome==="spectator"){
     if(t.fromSeat===0)st.hosts=(st.hosts||[]).filter(h=>h.name!==t.fromName);
     else delete st.seats[t.fromSeat];
     if(st.speaker===t.fromSeat)st.speaker=null;
@@ -3450,10 +3815,17 @@ function applyTransferToState(st,t){
 function startTransfer(ctx,oldBecome){
   if(!isMainHost()||!state||pendingTransfer)return;
   normalizeState(state);
-  const occ=seatOccupant(ctx.seat);
-  if(!occ||occ.name!==ctx.name){toast("這個人不在座位上了，移交取消");return;}
-  if(occ.online===false){toast("對方目前連線中斷，等他回來再移交");return;}
-  materializeSeat(ctx.seat);
+  if(ctx.seat===-1){
+    const sp=mergedSpectators().find(x=>x.name===ctx.name);
+    if(!sp){toast("這位觀戰者不在房間了，移交取消");return;}
+    if(!state.spectators.some(x=>x.name===ctx.name))
+      state.spectators.push({name:ctx.name,online:true,deviceId:sp.deviceId||""});
+  }else{
+    const occ=seatOccupant(ctx.seat);
+    if(!occ||occ.name!==ctx.name){toast("這個人不在座位上了，移交取消");return;}
+    if(occ.online===false){toast("對方目前連線中斷，等他回來再移交");return;}
+    materializeSeat(ctx.seat);
+  }
   const t={epoch:(state.epoch||1)+1,toSeat:ctx.seat,toName:ctx.name,
     fromSeat:me.seat,fromName:me.name,fromDevice:deviceId,oldBecome:oldBecome};
   const snapshot=applyTransferToState(JSON.parse(JSON.stringify(state)),t);
@@ -3474,7 +3846,7 @@ function startTransfer(ctx,oldBecome){
 function promoteToHost(data){
   // recipient side: take over sync authority, then ack so the old
   // host demotes. Aux devices never take over (the main device does).
-  if(!me||auxMode||isSpectator())return;
+  if(!me||auxMode)return; // spectator recipient keeps spectating, gains host control
   if(data.toName!==me.name||+data.toSeat!==me.seat)return;
   if(isMainHost()&&(state.epoch||1)>=data.epoch){
     sendSync({type:"transferAck",epoch:state.epoch,toName:data.fromName,
@@ -3486,7 +3858,7 @@ function promoteToHost(data){
   // ack first over the existing guest channel, then claim host peer id
   sendSync({type:"transferAck",epoch:data.epoch,toName:data.fromName,
     fromName:me.name,oldBecome:data.oldBecome,state:state});
-  me.role="host";me.spectator=false;
+  me.role="host";me.spectator=(me.seat===-1);
   guestGotState=true;everSynced=true;
   clearInterval(helloTimer);clearInterval(returnRetryTimer);
   hostResumed=true;hostOpenedOnce=true; // never change the room code on peer-id conflict
@@ -3496,7 +3868,7 @@ function promoteToHost(data){
   updateControlUI();renderAll();
   setSync("ok","主持人");
   broadcast();setTimeout(()=>broadcast(),800);setTimeout(()=>broadcast(),2200);
-  toast("你已接手主持人，計時和座位由你控制");
+  toast(me.seat===-1?"你已接手主持人（觀戰身分主持，不開鏡頭），計時和座位由你控制":"你已接手主持人，計時和座位由你控制");
 }
 function demoteSelf(remoteState,oldBecome,newHostName){
   if(!isMainHost())return;
@@ -3519,7 +3891,7 @@ function demoteSelf(remoteState,oldBecome,newHostName){
   setSync("ok","已同步");
   startGuestPeer(true);
   setTimeout(()=>sendHello(),600);
-  toast("已移交主持給 "+(newHostName||"對方")+"，你現在是"+(becomeSpectator?"觀戰":"一般玩家"));
+  toast("已移交主持給 "+(newHostName||"對方")+"，你現在是"+((becomeSpectator||me.seat===-1)?"觀戰":"一般玩家"));
 }
 function hostOnData(conn,data,via){
   if(!data||typeof data!=="object")return;
@@ -3657,6 +4029,8 @@ function hostOnData(conn,data,via){
       const h=state.hosts.find(x=>x.name===name);
       if(h){h.hand=!!data.raised;hostChanged();}
     }else if(state.seats[seat]){state.seats[seat].hand=!!data.raised;hostChanged();}
+  }else if(data.type==="recording"){
+    handleRecordingMsg(data,via);
   }else if(data.type==="chat"){
     if(data.msg){
       receiveChat(data.msg);
@@ -3710,6 +4084,8 @@ function guestOnData(data,via){
     muteSelf();
   }else if(data.type==="chat"){
     if(data.msg)receiveChat(data.msg);
+  }else if(data.type==="recording"){
+    handleRecordingMsg(data,via);
   }else if(data.type==="chatMsg"){
     receiveChat(data.msg);
   }else if(data.type==="reject"){
@@ -3915,13 +4291,17 @@ function renderAll(){
 }
 function mergedSpectators(){
   const out=[],seen=new Set();
-  const add=(name,deviceId,online)=>{
+  const add=(name,deviceId,online,main)=>{
     if(!name||online===false)return;
     const key=deviceId?("d:"+deviceId):("n:"+name);
-    if(seen.has(key))return;seen.add(key);
-    out.push({name:name,deviceId:deviceId||"",online:true});
+    if(seen.has(key)){
+      if(main){const e=out.find(x=>(x.deviceId?("d:"+x.deviceId):("n:"+x.name))===key);
+        if(e)e.main=true;}
+      return;}
+    seen.add(key);
+    out.push({name:name,deviceId:deviceId||"",online:true,main:!!main});
   };
-  if(state)(state.spectators||[]).forEach(x=>add(x.name,x.deviceId,x.online));
+  if(state)(state.spectators||[]).forEach(x=>add(x.name,x.deviceId,x.online,x.main));
   participants.forEach(p=>{if(p.kind==="camera"&&p.seat===-1&&!p.placeholder)add(p.name,"",true);});
   if(isSpectator())add(me.name,deviceId,true);
   return out;
@@ -4002,11 +4382,19 @@ function renderSeats(){
     row.className="seat";row.style.gridColumn="1 / -1";
     row.innerHTML='<div class="seat-top"><div class="badge">👀</div>'+
       '<div class="seat-name">'+esc(x.name)+'</div></div>'+
-      '<div class="seat-status">觀戰中</div>';
+      '<div class="seat-status">'+(x.main?"主持人（觀戰身分主持）":"觀戰中")+'</div>';
     const btns=document.createElement("div");btns.className="seat-btns";
-    const kb=document.createElement("button");kb.type="button";kb.textContent="踢出觀戰";
-    kb.onclick=e=>{e.stopPropagation();controlAction("kickSpectator",{deviceId:x.deviceId||"",name:x.name});};
-    btns.appendChild(kb);row.appendChild(btns);grid.appendChild(row);
+    if(isMainHost()&&!x.main&&!(me.seat===-1&&me.name===x.name)){
+      const tr=document.createElement("button");tr.type="button";tr.textContent="移交主持";
+      tr.onclick=e=>{e.stopPropagation();openTransfer(-1,x.name);};
+      btns.appendChild(tr);
+    }
+    if(!x.main){
+      const kb=document.createElement("button");kb.type="button";kb.textContent="踢出觀戰";
+      kb.onclick=e=>{e.stopPropagation();controlAction("kickSpectator",{deviceId:x.deviceId||"",name:x.name});};
+      btns.appendChild(kb);
+    }
+    row.appendChild(btns);grid.appendChild(row);
   });
   $("seatCount").textContent="（"+occupied+" / "+state.mode+" 人）";
   const reviveBtn=$("reviveAllBtn");
