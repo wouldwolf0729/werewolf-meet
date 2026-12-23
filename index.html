@@ -1631,6 +1631,7 @@ function sourceNameOf(p){
   return p.id+"-v0";
 }
 let receiverTimer=null,lastReceiverKey="",lastSenderH=0;
+let receiverFallbackUntil=0; // a black remote tile: ask bridge for everything, no source filter
 function applyReceiverConstraints(){
   clearTimeout(receiverTimer);
   receiverTimer=setTimeout(()=>{
@@ -1649,10 +1650,14 @@ function applyReceiverConstraints(){
       const h=x===screenP?plan.stage:(x===speakerP?plan.speaker:plan.normal);
       constraints[sourceNameOf(x)]={maxHeight:h};
     });
-    const payload={
-      /* every fixed seat tile stays visible, but ask for exactly the
-         tiles on screen (not a blanket 20) so the bridge spends its
-         bandwidth budget on the speaker instead of spare layers */
+    /* normally ask for exactly the tiles on screen; but while a remote
+       tile is black despite an alive unmuted track, drop the source
+       filter entirely (lastN -1 = forward everything) so a wrong or
+       stale source name can never starve that tile of video */
+    const fallback=Date.now()<receiverFallbackUntil;
+    const payload=fallback?{
+      lastN:-1,defaultConstraints:{maxHeight:Math.max(plan.normal,360)},
+      constraints:constraints}:{
       lastN:Math.max(1,selected.length),selectedSources:selected,
       onStageSources:onStage,
       defaultConstraints:{maxHeight:plan.normal},constraints:constraints};
@@ -1692,8 +1697,31 @@ setInterval(()=>{
     const dead=!!(occ&&occ.alive===false);
     if(!p.el||!p.videoTrack||p.videoMuted||dead||!trackAlive(p.videoTrack)){
       frozenWatch.delete(p.id);return;}
+    const media=(state&&state.media)?state.media[mediaKey(p.seat,p.name)]:null;
+    if(p.kind==="camera"&&media&&media.camOff){frozenWatch.delete(p.id);return;}
     const v=p.el.querySelector("video");
-    if(!v||v.paused||v.readyState<2){frozenWatch.delete(p.id);return;}
+    /* BLACK tile: track alive + unmuted + camera reported on, yet the
+       element is paused / has no frame / zero size. This used to be
+       skipped forever, so the tile stayed black. Force a real
+       detach+re-attach (same-track shortcut bypassed), replay, and
+       re-ask the bridge without the source filter. */
+    if(!v||v.paused||v.readyState<2||!v.videoWidth){
+      const prevB=frozenWatch.get(p.id);
+      if(!prevB||!prevB.blackSince){
+        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:prevB?prevB.cool||0:0,
+          blackSince:now,tries:prevB?prevB.tries||0:0});
+        if(v){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
+        return;
+      }
+      if(now-prevB.blackSince>=1200&&now>=(prevB.cool||0)){
+        attachVideo(p,true);
+        receiverFallbackUntil=now+30000;lastReceiverKey="";
+        applyReceiverConstraints();
+        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:now+4000,
+          blackSince:now,tries:(prevB.tries||0)+1});
+      }
+      return;
+    }
     let frames=null;
     try{const q=v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality();
       if(q&&typeof q.totalVideoFrames==="number")frames=q.totalVideoFrames;}catch(e){}
@@ -1721,7 +1749,7 @@ setInterval(()=>{
       return;
     }
     if(now-prev.since>=1400&&now>=(prev.cool||0)){
-      attachVideo(p); // re-attach + play()
+      attachVideo(p,true); // force detach+re-attach + play() (same-track shortcut would no-op)
       /* a real stall means the current layer is too heavy for this
          network/device: drop quality for a while (smoothness first),
          the 5s re-plan raises it again once the stall window passes */
@@ -1957,14 +1985,20 @@ function buildTile(p){
   if(p.audioTrack)attachAudio(p);
   return el;
 }
-function attachVideo(p){
+function attachVideo(p,force){
   if(!p.el||!p.videoTrack)return;
   let v=p.el.querySelector("video");
   if(!v){v=document.createElement("video");v.autoplay=true;v.playsInline=true;
     v.setAttribute("playsinline","");p.el.insertBefore(v,p.el.firstChild);}
-  if(p.isLocal)v.muted=true;
+  /* tile video is always muted: sound comes from the hidden audio sink.
+     An unmuted remote <video> can be autoplay-blocked by the browser
+     and sit paused/black even though the track is arriving. */
+  v.muted=true;v.autoplay=true;v.playsInline=true;
+  if(!v._wmPlayHook){v._wmPlayHook=true;
+    ["loadedmetadata","canplay","playing"].forEach(ev=>v.addEventListener(ev,()=>{
+      if(v.paused){try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}}));}
   if(p.id==="local"&&bgMode!=="none"&&bgStream){
-    if(v.srcObject!==bgStream)v.srcObject=bgStream;
+    if(force||v.srcObject!==bgStream){if(force)try{v.srcObject=null;}catch(e){} v.srcObject=bgStream;}
   }else{
     /* already showing this exact track: attaching again resets srcObject
        and the tile flashes black (tablet/phone tap + fullscreen flicker) */
@@ -1975,7 +2009,16 @@ function attachVideo(p){
         v.srcObject.getVideoTracks()[0];
       same=!!(raw&&cur&&raw.id===cur.id);
     }catch(e){}
-    if(!same){try{p.videoTrack.attach(v);}catch(e){}}
+    if(force&&same){
+      /* black/frozen recovery: really detach first, otherwise attach()
+         is a no-op and the black element never gets a fresh stream */
+      try{if(p.videoTrack.detach)p.videoTrack.detach(v);}catch(e){}
+      try{v.srcObject=null;}catch(e){}
+      same=false;
+    }
+    if(!same){try{p.videoTrack.attach(v);}catch(e){
+      try{const raw2=p.videoTrack.getTrack&&p.videoTrack.getTrack();
+        if(raw2)v.srcObject=new MediaStream([raw2]);}catch(e2){}}}
   }
   try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
 }
@@ -2435,7 +2478,8 @@ function renderVideo(){
     if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
     pill.style.display=(dead||p.empty)?"none":"";
     const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
-    const v=el.querySelector("video");
+    let v=el.querySelector("video");
+    if(showVideo&&!v){attachVideo(p);v=el.querySelector("video");}
     if(v)v.style.display=showVideo?"":"none";
     const avatar=el.querySelector(".avatar");
     // camera off: no blue number circle, just badge + name pill on dark tile;
@@ -2759,7 +2803,9 @@ function wireConference(conf,domain,gen,joinTimer){
     else{p.videoTrack=track;p.videoMuted=track.isMuted();}
     if(p.el)attachVideo(p);
     attachAudio(p);
-    renderVideo();applyReceiverConstraints();
+    renderVideo();
+    if(p.el&&p.videoTrack)attachVideo(p); // tile may have just been built by render
+    applyReceiverConstraints();
   });
   conf.on(E.TRACK_REMOVED,track=>{
     if(track.isLocal())return;
@@ -2784,9 +2830,14 @@ function wireConference(conf,domain,gen,joinTimer){
     }
     participants.forEach(p=>{
       if(p.audioTrack===track)p.audioMuted=track.isMuted();
-      if(p.videoTrack===track)p.videoMuted=track.isMuted();
+      if(p.videoTrack===track){
+        p.videoMuted=track.isMuted();
+        /* camera just turned back on: the element may hold a black
+           soft-muted frame; force a fresh attach and re-ask bridge */
+        if(!p.videoMuted&&p.el)attachVideo(p,true);
+      }
     });
-    renderVideo();
+    renderVideo();lastReceiverKey="";applyReceiverConstraints();
   });
   ["CONNECTION_QUALITY_CHANGED","CONNECTION_QUALITY"].forEach(evName=>{
     if(!E[evName])return;
@@ -4876,7 +4927,7 @@ function replayAllMedia(){
   participants.forEach(p=>{
     if(p.el&&p.videoTrack&&trackAlive(p.videoTrack)){
       const v=p.el.querySelector("video");
-      if(!v||v.paused||v.readyState<2)attachVideo(p);
+      if(!v||v.paused||v.readyState<2||!v.videoWidth)attachVideo(p,true);
     }
     if(p.audioEl&&p.audioTrack&&trackAlive(p.audioTrack)){
       try{const pr=p.audioEl.play&&p.audioEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
