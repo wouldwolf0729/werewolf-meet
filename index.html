@@ -2003,7 +2003,8 @@ function layoutGrid(tiles,shareTile){
     playerRows=3;
     hostRows=0;
     tileW=(W-pad-(cols-1)*gap)/cols;
-    if(!scrollLayout&&!tablet){
+    if(!scrollLayout){
+      // desktop AND tablet: cap by stage height too, so the 3 rows fit
       const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
       const availH=H-pad-shareH-Math.max(0,playerRows-1)*gap;
       tileW=Math.min(tileW,(availH/playerRows)*ratioW/ratioH);
@@ -2011,15 +2012,10 @@ function layoutGrid(tiles,shareTile){
   }
   const normalRows=hostRows+playerRows;
   tileW=Math.max(56,tileW);
-  let rowH=tileW*ratioH/ratioW;
-  if(tablet&&!scrollLayout&&normalRows>0){
-    /* tablet: tiles fill the stage height too (less black margin top/
-       bottom); timer bar and bottom buttons keep their own rows, the
-       stage is flex:1 so nothing gets squeezed. Cap the stretch so
-       faces are not cropped into a thin slice. */
-    const availRowH=(H-pad-Math.max(0,normalRows-1)*gap)/normalRows;
-    rowH=Math.max(rowH,Math.min(availRowH,tileW*1.2));
-  }
+  // tablet tiles keep the desktop 16:9 long-tile ratio (user 2026-12-23):
+  // never stretch row height to fill the stage, that deforms/crops faces.
+  // Leftover space stays as centered margin (alignContent:center below).
+  const rowH=tileW*ratioH/ratioW;
   const rowDefs=[];
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
   for(let i=0;i<normalRows;i++)rowDefs.push(rowH+"px");
