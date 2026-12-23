@@ -84,11 +84,11 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
    no 「講話中」 label */
 .vtile.speaking{border-color:#a8c7fa;z-index:3;
   box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 16px 4px rgba(138,180,248,.75),inset 0 0 0 2px rgba(255,255,255,.85)}
-.vtile.turn{border-color:var(--accent)}
-/* timer speaker (yellow) + actually talking (blue-white): blue-white frame
-   wins, yellow stays as the outer ring so both are readable at once */
+.vtile.turn{border-color:#2f7bff;box-shadow:0 0 0 2px rgba(47,123,255,.85),0 0 14px 3px rgba(47,123,255,.55)}
+/* designated speaker = blue frame (user request); actually talking =
+   blue-white frame inside it, darker blue stays as the outer ring */
 .vtile.turn.speaking{border-color:#a8c7fa;
-  box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 0 6px rgba(245,197,66,.9),0 0 16px 6px rgba(138,180,248,.65),inset 0 0 0 2px rgba(255,255,255,.85)}
+  box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 0 6px rgba(47,123,255,.95),0 0 16px 6px rgba(138,180,248,.65),inset 0 0 0 2px rgba(255,255,255,.85)}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
   object-fit:cover!important;object-position:center;background:#101827;
@@ -203,10 +203,6 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #chatForm{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
 #chatForm input{flex:1;min-width:0}
 #chatForm button{flex:0 0 auto}
-#videoMsg{position:absolute;top:10px;left:50%;transform:translateX(-50%);
-  display:flex;align-items:center;gap:8px;color:#fff;text-align:center;
-  padding:8px 16px;z-index:4;background:rgba(11,18,32,.82);border:1px solid var(--line);
-  border-radius:999px;pointer-events:none;max-width:92%;font-size:14px;line-height:1.5}
 #nightOverlay{position:absolute;inset:0;z-index:5;background:rgba(3,6,16,.96);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px}
 #nightOverlay .moon{font-size:72px}
@@ -266,7 +262,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 /* seats */
 #seatGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .seat{background:#0e1626;border:2px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
-.seat.speaking{border-color:var(--accent);box-shadow:0 0 0 2px rgba(245,197,66,.35)}
+.seat.speaking{border-color:#2f7bff;box-shadow:0 0 0 2px rgba(47,123,255,.45)}
 .seat.empty{opacity:.55}
 .seat.dead{opacity:.5;background:#131a29}
 .seat.dead .seat-name{text-decoration:line-through}
@@ -331,6 +327,45 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 #toast.show{opacity:1}
 
 
+/* sheriff status badge: tile bottom-right 上警/退水/警徽 (empty = hidden) */
+.vtile .police-badge{position:absolute;right:2.6cqw;bottom:2.6cqw;z-index:7;
+  font-size:14px;font-size:clamp(11px,4.6cqw,16px);font-weight:900;line-height:1;
+  padding:5px 9px;padding:1.4cqw 2.8cqw;border-radius:999px;color:#fff;
+  border:2px solid rgba(255,255,255,.85);box-shadow:0 2px 8px rgba(0,0,0,.65);white-space:nowrap}
+.vtile .police-badge[data-v="up"]{background:rgba(37,99,235,.92)}
+.vtile .police-badge[data-v="down"]{background:rgba(75,85,99,.92)}
+.vtile .police-badge[data-v="badge"]{background:rgba(180,83,9,.95);color:#fff7d6;border-color:#f5c542}
+#policeMenu{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--barH) + 10px);
+  z-index:60;background:#1d2942;border:1px solid var(--line);border-radius:16px;padding:12px;
+  box-shadow:0 12px 36px rgba(0,0,0,.65);width:min(420px,94vw)}
+#policeMenu.hidden{display:none}
+#policeMenu .q{font-weight:900;text-align:center;margin-bottom:10px}
+#policeMenu .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#policeMenu .grid button{padding:14px 4px;font-size:17px;font-weight:900}
+#policeMenu .grid button.on{outline:3px solid var(--accent)}
+/* chat: textarea (Enter = newline, only 送出 sends) + target selector */
+#chatTargetRow{padding:8px 10px 0}
+#chatTarget{padding:8px 10px;font-size:14px}
+#chatForm textarea{flex:1;min-width:0;font-family:inherit;font-size:16px;padding:10px 12px;
+  border-radius:10px;border:1px solid var(--line);background:#0e1626;color:var(--text);
+  resize:none;line-height:1.45}
+.chat-msg .chat-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-msg.dm b{color:#7dd3fc}
+/* identity cards: host input rows + private card overlay */
+.identity-row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.identity-row .who{flex:0 0 86px;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.identity-row input{flex:1;min-width:0;padding:9px 10px}
+.identity-row button{flex:0 0 auto;padding:10px 12px;font-weight:800}
+.identity-row .st{flex:0 0 52px;font-size:12px;color:var(--muted);text-align:center}
+#identityPrompt{position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.72);
+  display:flex;align-items:center;justify-content:center;padding:20px}
+#identityPrompt.hidden{display:none}
+#identityPrompt .box{background:linear-gradient(160deg,#24365c,#141d30);border:2px solid var(--accent);
+  border-radius:20px;padding:28px 24px;max-width:380px;width:100%;text-align:center;box-shadow:0 16px 48px #000c}
+#identityPrompt .q{font-size:17px;color:var(--muted);font-weight:700}
+#identityPrompt .card-name{font-size:44px;font-weight:900;margin:14px 0 6px;overflow-wrap:anywhere;line-height:1.25}
+#identityPrompt .sub{color:var(--muted);font-size:14px;margin-bottom:18px}
+#identityPrompt button{width:100%;padding:14px;font-size:17px;font-weight:900}
 /* phone-portrait bottom: 4 big buttons + pull-up menu (hidden elsewhere) */
 #menuBtn{display:none}
 #moreMenu{display:none}
@@ -343,8 +378,9 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 @media (min-width:600px) and (min-height:600px){
   #sidebar{width:100%}
   #sidebar .panel{width:100%;max-width:900px;margin:0 auto}
-  #menuBtn{display:none}
-  #moreMenu{display:none}
+  /* tablet/desktop: no pull-up 選單 at all (phone portrait keeps it) */
+  #menuBtn{display:none!important}
+  #moreMenu{display:none!important}
 }
 /* tablet (touch, both sides >=600px): bigger bottom buttons, taller bar
    and larger labels so they are easy to tap; desktop (fine pointer)
@@ -611,11 +647,8 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <div id="chatPanel" class="hidden">
         <div class="chat-head"><span>💬 聊天</span><button type="button" class="small ghost" id="chatClose">關閉</button></div>
         <div id="chatMsgs"></div>
-        <form id="chatForm"><input id="chatInput" maxlength="300" placeholder="輸入訊息…" autocomplete="off"><button type="submit" class="primary">送出</button></form>
-      </div>
-      <div id="videoMsg">
-        <div style="font-size:18px">🎥</div>
-        <div id="videoMsgText">正在連接視訊…</div>
+        <div id="chatTargetRow"><select id="chatTarget" aria-label="聊天對象"><option value="room">💬 共同聊天室（全房都看得到）</option></select></div>
+        <form id="chatForm"><textarea id="chatInput" maxlength="600" rows="2" placeholder="輸入訊息…（Enter 換行，按送出才發）" autocomplete="off"></textarea><button type="submit" class="primary">送出</button></form>
       </div>
       <div id="nightOverlay" class="hidden">
         <div class="moon">🌙</div>
@@ -652,7 +685,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
             <button type="button" id="dirBtn">發言方向：順向</button>
             <button type="button" id="drawBtn">🎲 隨機抽一位</button>
           </div>
-          <div class="hint">點玩家畫面的「⋯」可以指定發言者；「上一位／下一位／隨機抽」會自動開始計時，並跳過空位和已出局的玩家。剩 5 秒時主持人裝置會語音倒數。</div>
+          <div class="hint">點玩家畫面的「⋯」→「發言」指定發言者：計時直接開始，除發言者外其他人麥克風會被關掉，發言者藍框。「上一位／下一位／隨機抽」也一樣，並跳過空位和已出局的玩家。</div>
         </div>
         <div class="hint hidden" id="timerGuestNote">計時由主持人控制，你這邊會同步顯示。</div>
       </div>
@@ -663,7 +696,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <button type="button" id="spectateToggleBtn" style="width:100%;margin-bottom:10px;padding:12px">👀 改觀戰（釋放座位）</button>
         <button type="button" id="reviveAllBtn" class="primary" style="width:100%;margin-bottom:10px;padding:12px" disabled>♻ 全部復活（淘汰畫面都拿掉）</button>
         <div id="seatGrid"></div>
-        <div class="hint" id="seatHint">黃框是目前發言者。</div>
+        <div class="hint" id="seatHint">藍框是目前發言者。</div>
       </div>
 
       <div class="panel" data-panel="control">
@@ -675,6 +708,17 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <div id="hostControls">
           <div class="btn-row" style="margin-top:10px">
             <button type="button" id="muteAllBtn" style="width:100%">🔇 全員靜音</button>
+          </div>
+          <div id="identityWrap" class="hidden">
+            <label>🃏 身份牌（只有主主持這台看得到輸入）</label>
+            <div class="hint" style="margin-top:0">先把每個號碼的身份打好，再按「幾號看牌」一個一個給，或同時給全部／剩餘玩家。身份只私下送給該號玩家，不會出現在共同聊天室，其他人看不到。</div>
+            <div class="btn-row" style="margin-top:10px">
+              <button type="button" id="identityAllBtn" class="primary">玩家同時看牌</button>
+              <button type="button" id="identityRestBtn" class="blue">剩餘玩家同時看牌</button>
+              <button type="button" id="identityClearBtn" class="ghost">清除全部</button>
+            </div>
+            <div id="identityRows"></div>
+            <div class="hint" id="identityStatus"></div>
           </div>
           <div id="serverWrap">
           <label for="serverSel">視訊伺服器（畫面卡住時才切換，切換會重新連接幾秒）</label>
@@ -692,7 +736,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           <option value="480">流暢 480p</option>
           <option value="360">省流量 360p</option>
         </select>
-        <div class="hint">自動會依人數和網路調整：講話的人和分享畫面保持清楚，其他小格自動降畫質保流暢，網路好再升回來。最高 720p（10–12 人用 1080p 容易卡）。</div>
+        <div class="hint">自動會依人數和網路調整：講話的人保持清楚，其他小格自動降畫質保流暢，網路好再升回來。最高 720p（10–12 人用 1080p 容易卡）。</div>
         <label for="bgSel">🖼️ 我的視訊背景（預設背景）</label>
         <select id="bgSel">
           <option value="none">無（原背景，預設）</option>
@@ -732,7 +776,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <button type="button" id="micBtn" class="off" title="麥克風">🔇<span>麥克風</span></button>
         <button type="button" id="camBtn" title="鏡頭">📷<span>鏡頭</span></button>
         <button type="button" id="menuBtn" title="選單" aria-expanded="false">☰<span>選單 ▴</span></button>
-        <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
+        <button type="button" id="policeBtn" title="上警／退水／警徽／空">🚔<span>警徽狀態</span></button>
         <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
         <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
         <button type="button" id="recBtn" title="錄影">⏺<span>錄影</span></button>
@@ -797,6 +841,23 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       </div>
     </div>
   </div>
+  <div id="policeMenu" class="hidden" aria-label="上警退水警徽選擇">
+    <div class="q">我的狀態（顯示在自己格子右下角）</div>
+    <div class="grid">
+      <button type="button" data-police="up">🙋 上警</button>
+      <button type="button" data-police="down">🙅 退水</button>
+      <button type="button" data-police="badge">🏅 警徽</button>
+      <button type="button" data-police="">⚪ 空（不顯示）</button>
+    </div>
+  </div>
+  <div id="identityPrompt" class="hidden">
+    <div class="box">
+      <div class="q" id="identityPromptWho">你的身份</div>
+      <div class="card-name" id="identityPromptCard"></div>
+      <div class="sub">只有你看得到，看完按關閉</div>
+      <button type="button" id="identityPromptClose" class="primary">關閉</button>
+    </div>
+  </div>
   <div id="tileMenu" class="hidden"></div>
   <div id="toast"></div>
 </div>
@@ -853,7 +914,7 @@ function defaultState(mode,hostSeat,hostName){
   const seats={},hosts=[];
   if(hostSeat===0)hosts.push({name:hostName,online:true,hand:false,main:true});
   else seats[hostSeat]={name:hostName,alive:true,host:true,main:true,online:true};
-  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},speaker:null,direction:"forward",night:false,
+  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},police:{},speaker:null,direction:"forward",night:false,
     epoch:1,mainHost:{name:hostName,seat:hostSeat},
     timer:{duration:120,remaining:120,running:false,endsAt:null,label:"一般發言",finished:false}};
 }
@@ -877,6 +938,7 @@ function normalizeState(st){
    st.spectators=[...byName.values()];}
   if(typeof st.serverSince!=="number"||!st.serverSince)st.serverSince=Date.now();
   if(!st.media)st.media={};
+  if(!st.police||typeof st.police!=="object")st.police={};
   if(!st.devices)st.devices={};
   if(!st.deviceMedia)st.deviceMedia={};
   if(st.seats[0]){ // legacy single host seat -> hosts list
@@ -1316,12 +1378,14 @@ function updateControlUI(){
   if(stBtn)stBtn.textContent=isSpectator()
     ?(ctl?"🪑 坐回座位（空位直接坐・有人交換）":"🪑 坐回座位（選一個空位）")
     :"👀 改觀戰（釋放座位）";
+  if(typeof renderIdentityPanel==="function")renderIdentityPanel();
+  if(typeof updateChatTargets==="function")updateChatTargets();
   $("seatHint").textContent=isSpectator()
-    ?(ctl?"你是觀戰主持：點座位格子的「⋯」可以坐下，空位直接坐，有人的座位跟他換位置（他改觀戰）；也可以按上面「坐回座位」選。黃框是目前發言者。"
-      :"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。黃框是目前發言者。")
+    ?(ctl?"你是觀戰主持：點座位格子的「⋯」可以坐下，空位直接坐，有人的座位跟他換位置（他改觀戰）；也可以按上面「坐回座位」選。藍框是目前發言者。"
+      :"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。藍框是目前發言者。")
     :ctl
-    ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。黃框是目前發言者。"
-    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。黃框是目前發言者。";
+    ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。藍框是目前發言者。"
+    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。藍框是目前發言者。";
 }
 function setSync(kind,text){
   const d=$("syncDot");d.className=kind==="ok"?"":(kind==="off"?"off":"wait");
@@ -1469,16 +1533,19 @@ function arrangeBottomBar(){
   if(arrangeMode===lastArrangeMode){applyOrientClass();return;}
   lastArrangeMode=arrangeMode;
   const tb=$("videoToolbar"),menu=$("moreMenu"),tabs=$("tabbar");
-  const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn"),$("recBtn")]; // fullscreen lives only top-right of the video area
+  const secondary=[$("policeBtn"),$("chatBtn"),$("handBtn"),$("recBtn")];
   const tabBtns=[...document.querySelectorAll("[data-tab]")];
   applyOrientClass();
   if(effPortrait()){
+    $("menuBtn").style.display="";
     // bottom row order: mic, camera, menu, leave (all big)
     [$("micBtn"),$("camBtn"),$("menuBtn"),$("leaveVideoBtn")].forEach(b=>tb.appendChild(b));
     secondary.forEach(b=>menu.appendChild(b));
     tabBtns.forEach(b=>menu.appendChild(b));
   }else{
     closeMoreMenuSilent();
+    $("menuBtn").style.display="none"; // tablet/desktop/landscape: no 選單 button
+    $("moreMenu").classList.remove("open");
     [$("micBtn"),$("camBtn"),...secondary,$("leaveVideoBtn")].forEach(b=>tb.appendChild(b));
     tabBtns.forEach(b=>tabs.appendChild(b));
   }
@@ -1710,19 +1777,35 @@ function applyReceiverConstraints(){
     }
   },60);
 }
-/* frozen-tile watchdog: a tile whose clock/frames stop advancing for
-   about 1.4s (network stall / background freeze) is re-attached
-   automatically, so recovery lands within roughly 1-2 seconds.
-   Paused, camera-off, out-overlay, night and background states are
-   skipped (and their timers reset) to avoid false triggers, and a
-   per-tile cooldown stops repeated re-attach flicker. */
+/* frozen/black-tile watchdog (strengthened): checks every 250ms.
+   - paused / no frame / zero size (black tile): force re-attach after
+     ~0.7s, retry every ~2s, re-ask the bridge without source filter.
+   - frames stop advancing ~1s: force re-attach.
+   - picture suddenly goes pixel-black while frames still advance
+     (was bright seconds ago, now near-zero brightness twice): force
+     re-attach once, then require a bright picture again before the
+     next pixel-black recovery (a genuinely dark room never loops).
+   Camera-off, out-overlay, night and background states are skipped. */
 const frozenWatch=new Map();
-let lastLayoutChangeAt=0; // resize/fullscreen/orientation transitions pause frames briefly; not a freeze
+let lastLayoutChangeAt=0; // resize/fullscreen transitions pause frames briefly
+let lumaCanvas=null;
+function sampleLuma(v){
+  try{
+    if(!lumaCanvas){lumaCanvas=document.createElement("canvas");
+      lumaCanvas.width=24;lumaCanvas.height=14;}
+    const c=lumaCanvas.getContext("2d",{willReadFrequently:true});
+    c.drawImage(v,0,0,24,14);
+    const d=c.getImageData(0,0,24,14).data;
+    let sum=0,n=0;
+    for(let i=0;i<d.length;i+=16){sum+=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];n++;}
+    return n?sum/n:255;
+  }catch(e){return 255;}
+}
 setInterval(()=>{
   const now=Date.now();
   if(!me||!conferenceJoined||document.visibilityState!=="visible"||
-     (state&&state.night)||now-lastLayoutChangeAt<2500){
-    frozenWatch.clear();return;}
+     (state&&state.night)){frozenWatch.clear();return;}
+  if(now-lastLayoutChangeAt<900)return;
   const seen=new Set();
   participants.forEach(p=>{
     seen.add(p.id);
@@ -1746,11 +1829,12 @@ setInterval(()=>{
         if(v){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
         return;
       }
-      if(now-prevB.blackSince>=1200&&now>=(prevB.cool||0)){
+      if(now-prevB.blackSince>=700&&now>=(prevB.cool||0)){
         attachVideo(p,true);
         receiverFallbackUntil=now+30000;lastReceiverKey="";
         applyReceiverConstraints();
-        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:now+4000,
+        if((prevB.tries||0)>=2)renderVideo();
+        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:now+2000,
           blackSince:now,tries:(prevB.tries||0)+1});
       }
       return;
@@ -1774,14 +1858,33 @@ setInterval(()=>{
             poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
           }
         }
+        let brightAt=prev.brightAt||0,blackPx=prev.blackPx||0,
+            pxCool=prev.pxCool||0,sampleAt=prev.sampleAt||0;
+        if(!p.isLocal&&now-sampleAt>=900){
+          sampleAt=now;
+          const luma=sampleLuma(v);
+          if(luma>18){brightAt=now;blackPx=0;}
+          else if(luma<6&&brightAt&&now-brightAt<20000){
+            blackPx++;
+            if(blackPx>=2&&now>=pxCool){
+              attachVideo(p,true);
+              receiverFallbackUntil=now+30000;lastReceiverKey="";
+              applyReceiverConstraints();
+              pxCool=now+12000;blackPx=0;brightAt=0;
+            }
+          }else blackPx=0;
+        }
         frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,
-          cool:prev.cool||0,drop:q?q.droppedVideoFrames:prev.drop});
+          cool:prev.cool||0,drop:q?q.droppedVideoFrames:prev.drop,
+          brightAt:brightAt,blackPx:blackPx,pxCool:pxCool,sampleAt:sampleAt});
       }catch(e){
-        frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:prev.cool||0});
+        frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:prev.cool||0,
+          brightAt:prev.brightAt||0,blackPx:prev.blackPx||0,
+          pxCool:prev.pxCool||0,sampleAt:prev.sampleAt||0});
       }
       return;
     }
-    if(now-prev.since>=1400&&now>=(prev.cool||0)){
+    if(now-prev.since>=1000&&now>=(prev.cool||0)){
       attachVideo(p,true); // force detach+re-attach + play() (same-track shortcut would no-op)
       /* a real stall means the current layer is too heavy for this
          network/device: drop quality for a while (smoothness first),
@@ -1789,11 +1892,12 @@ setInterval(()=>{
       if(qualityMode==="auto"&&Date.now()>=poorQualityUntil){
         poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
       }
-      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+8000});
+      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+4000,
+        brightAt:prev.brightAt||0,blackPx:0,pxCool:prev.pxCool||0,sampleAt:prev.sampleAt||0});
     }
   });
   frozenWatch.forEach((_,id)=>{if(!seen.has(id))frozenWatch.delete(id);});
-},400);
+},250);
 /* re-plan as people join/leave or the network changes */
 setInterval(()=>{if(me&&conferenceJoined){applyReceiverConstraints();applyVolumes();}},5000);
 function tuneLatency(){
@@ -2011,7 +2115,7 @@ function buildTile(p){
   el.innerHTML='<div class="avatar"><div class="circle"></div></div>'+
     '<div class="seat-badge"><span class="badge-num"></span></div><div class="hand-badge hidden">✋</div>'+
     '<button type="button" class="tile-menu-btn" aria-label="更多操作" title="更多操作">⋯</button>'+
-    '<div class="name-pill"></div>'+
+    '<div class="name-pill"></div><div class="police-badge hidden"></div>'+
     '<div class="dead-overlay hidden"><div class="dead-name"></div><div class="dead-stamp">淘汰</div></div>';
   const menuBtn=el.querySelector(".tile-menu-btn");
   menuBtn.onclick=e=>{e.stopPropagation();openTileMenu(el);};
@@ -2037,7 +2141,10 @@ function attachVideo(p,force){
   v.muted=true;v.autoplay=true;v.playsInline=true;
   if(!v._wmPlayHook){v._wmPlayHook=true;
     ["loadedmetadata","canplay","playing"].forEach(ev=>v.addEventListener(ev,()=>{
-      if(v.paused){try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}}));}
+      if(v.paused){try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}}));
+    ["stalled","waiting","suspend"].forEach(ev=>v.addEventListener(ev,()=>{
+      setTimeout(()=>{if(v.paused||v.readyState<2){
+        try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}},700);}));}
   if(p.id==="local"&&imgShareStream){
     if(force||v.srcObject!==imgShareStream){if(force)try{v.srcObject=null;}catch(e){} v.srcObject=imgShareStream;}
   }else if(p.id==="local"&&bgMode!=="none"&&bgStream){
@@ -2081,6 +2188,8 @@ function saveVolumes(){
     localStorage.setItem("werewolf-meet-person-volumes",
       JSON.stringify(personVolumes));}catch(e){}}
 function applyVolumes(){
+  document.querySelectorAll("#audioSink audio").forEach(a=>{
+    try{a.volume=masterVolume/100;a.muted=(masterVolume<=0);}catch(e){}});
   participants.forEach(p=>{
     if(p.isLocal||!p.audioEl)return;
     const v=effectiveVolume(p.name);
@@ -2452,7 +2561,7 @@ function openTileMenu(el){
           requestRoleChange(seat);});
   }
   if(!empty&&canControl()&&seat>=1)
-    add("🎤 發言（指定發言者）",()=>setSpeaker(seat,false));
+    add("🎤 發言（指定發言者）",()=>setSpeaker(seat,true));
   /* permission-based: host/co-host clicking ANY tile (host or player)
      gets all host actions; ordinary players get none of them */
   if(!empty&&canControl()&&seat>=0)
@@ -2524,11 +2633,16 @@ function renderVideo(){
     badgeEl.classList.toggle("wide",!!p.seat&&p.seat>=10);
     el.classList.toggle("empty-tile",!!p.empty);
     el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
-    const label=p.kind==="screen"
-      ?displayName(p.seat,p.name)+"・分享中"
-      :((p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name);
+    const label=(p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name;
     const pill=el.querySelector(".name-pill");
-    const pillHtml=esc(label)+(((p.audioMuted||(media&&media.micOff))&&!p.empty)?" 🔇":"");
+    /* no speaker-prohibited icon on other people's tiles (user request);
+       only my own tile keeps the muted mark */
+    const isMine=!!me&&p.seat===me.seat&&p.name===me.name;
+    const pillHtml=esc(label)+((isMine&&(p.audioMuted||(media&&media.micOff))&&!p.empty)?" 🔇":"");
+    const pb=el.querySelector(".police-badge");
+    const pv=(!p.empty&&p.seat>=1&&state&&state.police)?state.police[p.name]:"";
+    const ptxt=pv==="up"?"上警":pv==="down"?"退水":pv==="badge"?"警徽":"";
+    if(pb){pb.textContent=ptxt;pb.dataset.v=pv||"";pb.classList.toggle("hidden",!ptxt||dead);}
     if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
     pill.style.display=(dead||p.empty)?"none":"";
     const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
@@ -2581,7 +2695,14 @@ function updateToolbar(){
   const camHtml=(camOff?"🚫":"📷")+"<span>鏡頭</span>";
   if(cam._html!==camHtml){cam._html=camHtml;cam.innerHTML=camHtml;}
   cam.classList.toggle("off",camOff);
-  $("shareBtn").classList.toggle("on",sharing);
+  const pol=$("policeBtn");
+  if(pol&&me){
+    const pv=(state&&state.police&&me.seat>=1)?state.police[me.name]:"";
+    const ptxt=pv==="up"?"🙋<span>上警</span>":pv==="down"?"🙅<span>退水</span>":
+      pv==="badge"?"🏅<span>警徽</span>":"🚔<span>警徽狀態</span>";
+    if(pol._html!==ptxt){pol._html=ptxt;pol.innerHTML=ptxt;}
+    pol.classList.toggle("on",!!pv);
+  }
   $("handBtn").classList.toggle("on",localHand);
 }
 function syncLocalTile(){
@@ -2648,8 +2769,7 @@ function videoFailed(domain,gen){
   /* fixed server per user request: never auto-switch to the other
      server; retry the SAME server, manual switch stays in 控制 */
   failedServers[domain]=true;
-  $("videoMsgText").innerHTML="視訊伺服器連不上，8 秒後用同一台自動重試…<br>也可以檢查網路後重新整理頁面。";
-  $("videoMsg").classList.remove("hidden");
+  toast("視訊伺服器連不上，8 秒後用同一台自動重試");
   setTimeout(()=>{
     if(gen!==videoGen||!me||conferenceJoined)return;
     failedServers={};
@@ -2702,15 +2822,13 @@ async function createLocalMediaOnce(){
 async function startJitsi(domain){
   const gen=++videoGen;
   currentServer=domain;
-  $("videoMsg").classList.remove("hidden");
-  $("videoMsgText").innerHTML="正在連接視訊…";
   /* Watchdog for the WHOLE attempt (lib load + camera/mic + connect +
      conference join), not just the join step: any stage hanging
      fails over to the backup server instead of spinning forever. */
   const joinTimer=setTimeout(()=>{
     if(gen===videoGen&&!conferenceJoined)videoFailed(domain,gen);
   },25000);
-  syncLocalTile(); // seat tiles show first, connecting pill on top
+  syncLocalTile(); // seat tiles show first
   try{await Promise.all([teardownVideo(false),loadLib(domain)]);}
   catch(e){videoFailed(domain,gen);return;}
   if(gen!==videoGen)return;
@@ -2773,8 +2891,6 @@ async function startJitsi(domain){
       if(gen!==videoGen)return;
       if(conferenceJoined){
         conferenceJoined=false;
-        $("videoMsgText").innerHTML="視訊連線中斷，正在重新連接…";
-        $("videoMsg").classList.remove("hidden");
         /* try an ICE restart first (keeps the conference/seats), fall
            back to a fast rejoin with short backoff instead of 3s flat */
         let restarted=false;
@@ -2801,7 +2917,6 @@ function wireConference(conf,domain,gen,joinTimer){
   conf.on(E.CONFERENCE_JOINED,()=>{
     if(gen!==videoGen)return;
     conferenceJoined=true;reconnectAttempts=0;clearTimeout(joinTimer);
-    $("videoMsg").classList.add("hidden");
     try{conf.setDisplayName(displayName(me.seat,me.name));}catch(e){}
     syncLocalTile();
     startTalkPolling();
@@ -3493,107 +3608,41 @@ async function stopShare(){
   }
   renderVideo();
 }
-/* iPad/iPhone: every browser there (Safari and Chrome alike) is
-   WebKit and Apple does not allow web pages to capture the whole
-   screen, so getDisplayMedia simply does not exist. Fallback:
-   share one picture instead -- drawn on a canvas whose track
-   replaces the camera track on the sender (same mechanism as the
-   virtual background), so it lands in the sharer's own seat tile
-   for everyone. Stopping restores the camera. */
-function shareImageFallback(){
-  toast("平板／手機不能分享整個畫面（蘋果的限制，換瀏覽器也一樣），改選一張圖片分享；要分享整個畫面請用電腦");
-  const input=document.createElement("input");
-  input.type="file";input.accept="image/*";
-  input.onchange=async()=>{
-    const file=input.files&&input.files[0];if(!file)return;
-    shareBusy=true;
-    try{
-      const url=URL.createObjectURL(file);
-      const img=new Image();
-      await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
-      const canvas=document.createElement("canvas");
-      canvas.width=1280;canvas.height=720;
-      const ctx=canvas.getContext("2d");
-      const draw=()=>{
-        ctx.fillStyle="#000";ctx.fillRect(0,0,1280,720);
-        const s=Math.min(1280/img.naturalWidth,720/img.naturalHeight);
-        const dw=img.naturalWidth*s,dh=img.naturalHeight*s;
-        ctx.drawImage(img,(1280-dw)/2,(720-dh)/2,dw,dh);
-      };
-      draw();
-      if(!canvas.captureStream)throw new Error("no captureStream");
-      imgShareStream=canvas.captureStream(5);
-      imgShareTrack=imgShareStream.getVideoTracks()[0];
-      try{imgShareTrack.contentHint="detail";}catch(e){}
-      const pc=bgPeerConnection();
-      const raw=localTracks.video&&localTracks.video.getTrack
-        ?localTracks.video.getTrack():null;
-      const sender=pc&&pc.getSenders?pc.getSenders().find(sd=>sd.track&&
-        (sd.track===raw||sd.track===bgCanvasTrack)):null;
-      if(!sender)throw new Error("no sender");
-      imgShareSender=sender;
-      await sender.replaceTrack(imgShareTrack);
-      sharing=true;
-      /* keep frames flowing on Safari, which only sends on request */
-      imgShareTimer=setInterval(()=>{draw();
-        try{if(imgShareTrack&&imgShareTrack.requestFrame)imgShareTrack.requestFrame();}catch(e){}
-      },500);
-      syncLocalTile();
-      toast("正在分享圖片，再按一次分享畫面就停止、鏡頭回來");
-    }catch(e){
-      if(imgShareTrack){try{imgShareTrack.stop();}catch(_){}}
-      imgShareTrack=null;imgShareStream=null;imgShareSender=null;sharing=false;
-      toast("這張圖片分享不了，換一張試試");
-    }finally{shareBusy=false;updateToolbar();}
-  };
-  input.click();
+/* sheriff status chooser (bottom-row slot that used to be share):
+   上警/退水/警徽/空, shown at my tile bottom-right for everyone */
+function setMyPolice(v){
+  if(!me||me.seat<1){toast("坐到玩家座位才能選上警／退水／警徽");return;}
+  if(isMainHost()){
+    normalizeState(state);
+    if(v)state.police[me.name]=v;else delete state.police[me.name];
+    hostChanged();
+  }else{
+    sendSync({type:"policeBadge",seat:me.seat,name:me.name,value:v});
+    /* optimistic local display; host state broadcast confirms it */
+    if(state){normalizeState(state);
+      if(v)state.police[me.name]=v;else delete state.police[me.name];
+      renderVideo();updateToolbar();}
+  }
+  toast(v==="up"?"已上警":v==="down"?"已退水":v==="badge"?"已標示警徽":"已清除（空）");
 }
-$("shareBtn").onclick=async()=>{
-  if(isSpectator()){toast("觀戰不能分享畫面");return;}
-  if(shareBusy)return;
-  if(sharing){shareBusy=true;
-    try{await stopShare();toast("已停止分享畫面");}
-    finally{shareBusy=false;updateToolbar();}
-    return;}
-  if(!window.JitsiMeetJS||!jitsiConference||!conferenceJoined){
-    toast("視訊還沒連上，稍等一下再分享");return;}
-  if(!(navigator.mediaDevices&&navigator.mediaDevices.getDisplayMedia)){
-    shareImageFallback();return;}
-  shareBusy=true;
-  let t=null;
-  try{
-    const tracks=await JitsiMeetJS.createLocalTracks(
-      {devices:["desktop"],desktopSharingFrameRate:{min:5,max:30}});
-    t=tracks[0];if(!t)throw new Error("no desktop track");
-    await jitsiConference.addTrack(t);
-    localTracks.desktop=t;sharing=true;
-    const p=ensureParticipant("local-screen",displayName(me.seat,me.name),true,"screen");
-    p.videoTrack=t;p.videoMuted=false;p.audioMuted=true;
-    const onStopped=()=>{if(sharing&&localTracks.desktop===t){
-      stopShare().then(()=>toast("分享畫面已停止"));}};
-    try{t.addEventListener(JitsiMeetJS.events.track.LOCAL_TRACK_STOPPED,onStopped);}catch(e){}
-    try{const raw=t.getTrack&&t.getTrack();if(raw)raw.onended=onStopped;}catch(e){}
-    renderVideo();
-    if(p.el)attachVideo(p);
-    applyReceiverConstraints();
-    toast("正在分享你的畫面");
-  }catch(e){
-    // cancelled / unsupported / addTrack failed: remove every trace so
-    // no frozen empty share tile is left behind
-    sharing=false;
-    if(localTracks.desktop===t)delete localTracks.desktop;
-    const p=participants.get("local-screen");
-    if(p&&p.el)p.el.remove();
-    participants.delete("local-screen");
-    if(t){try{const raw=t.getTrack&&t.getTrack();if(raw)raw.stop();}catch(_){}
-      try{t.dispose();}catch(_){}}
-    renderVideo();
-    if(e&&(e.name==="NotAllowedError"||e.name==="AbortError"))
-      toast("已取消分享畫面");
-    else
-      toast("這個裝置不能分享整個畫面，要分享請用電腦");
-  }finally{shareBusy=false;updateToolbar();}
+function closePoliceMenu(){$("policeMenu").classList.add("hidden");}
+$("policeBtn").onclick=e=>{
+  e.stopPropagation();
+  const m=$("policeMenu"),open=m.classList.toggle("hidden")===false;
+  if(open){
+    const pv=(state&&state.police&&me&&me.seat>=1)?state.police[me.name]||"":"";
+    m.querySelectorAll("[data-police]").forEach(b=>
+      b.classList.toggle("on",b.dataset.police===pv));
+  }
 };
+document.querySelectorAll("[data-police]").forEach(b=>{
+  b.onclick=e=>{e.stopPropagation();closePoliceMenu();setMyPolice(b.dataset.police);};
+});
+document.addEventListener("click",e=>{
+  const m=$("policeMenu");
+  if(m&&!m.classList.contains("hidden")&&!m.contains(e.target)&&
+     !(e.target.closest&&e.target.closest("#policeBtn")))closePoliceMenu();
+});
 $("handBtn").onclick=()=>{
   if(isSpectator()){toast("觀戰不用舉手，有話打在聊天裡");return;}
   localHand=!localHand;
@@ -3719,8 +3768,32 @@ $("bgRemoveBtn").onclick=()=>{
 };
 $("chatBtn").onclick=()=>{
   $("chatPanel").classList.toggle("hidden");
-  if(!$("chatPanel").classList.contains("hidden"))$("chatInput").focus();
+  if(!$("chatPanel").classList.contains("hidden")){
+    updateChatTargets();$("chatInput").focus();}
 };
+function updateChatTargets(){
+  const sel=$("chatTarget");if(!sel||!me||!state)return;
+  const people=[];
+  mergedHosts().forEach(h=>people.push([0,h.name]));
+  const merged=mergedSeats();
+  for(let n=1;n<=state.mode;n++)if(merged[n])people.push([n,merged[n].name]);
+  mergedSpectators().forEach(x=>people.push([-1,x.name]));
+  const opts=[["room","💬 共同聊天室（全房都看得到）"]];
+  const seenP=new Set();
+  people.forEach(([seat,name])=>{
+    if(!name||(seat===me.seat&&name===me.name))return;
+    const key=seat+":"+name;if(seenP.has(key))return;seenP.add(key);
+    opts.push([JSON.stringify([seat,name]),"🔒 私訊："+displayName(seat,name)+"（只有他看得到）"]);
+  });
+  const sig=opts.map(o=>o[0]).join("|");
+  if(sel.dataset.sig===sig)return;
+  const cur=sel.value;
+  sel.innerHTML="";
+  opts.forEach(([v,label])=>{
+    const o=document.createElement("option");o.value=v;o.textContent=label;sel.appendChild(o);});
+  sel.value=opts.some(o=>o[0]===cur)?cur:"room";
+  sel.dataset.sig=sig;
+}
 $("chatClose").onclick=()=>$("chatPanel").classList.add("hidden");
 const seenChatIds=new Set();
 let chatSoundOn=true;
@@ -3730,7 +3803,7 @@ function syncChatSoundBtn(){
 }
 let lastChatDingAt=0;
 function playChatDing(){
-  if(!chatSoundOn)return;
+  if(!chatSoundOn||masterVolume<=0)return;
   const now=Date.now();if(now-lastChatDingAt<350)return;lastChatDingAt=now;
   try{
     const ctx=ensureTalkCtx();if(!ctx)return;
@@ -3750,40 +3823,207 @@ $("chatSoundBtn").onclick=()=>{
   chatSoundOn=!chatSoundOn;
   try{localStorage.setItem("werewolf-meet-chat-sound",chatSoundOn?"on":"off");}catch(e){}
   syncChatSoundBtn();
-$("masterVol").oninput=e=>setMasterVolume(e.target.value);
-$("masterMuteBtn").onclick=()=>{
-  if(masterVolume<=0)setMasterVolume(prevVolumes.__master||100);
-  else{prevVolumes.__master=masterVolume;setMasterVolume(0);}};
-applyVolumes();
   toast(chatSoundOn?"聊天提醒聲已開啟":"聊天提醒聲已關閉");
   if(chatSoundOn)playChatDing();
 };
 syncChatSoundBtn();
-function appendChat(who,text){
+/* master volume handlers registered at load (they used to be nested in
+   the chat-sound button handler, so dragging to 0 did nothing) */
+$("masterVol").oninput=e=>setMasterVolume(e.target.value);
+$("masterVol").onchange=e=>setMasterVolume(e.target.value);
+$("masterMuteBtn").onclick=()=>{
+  if(masterVolume<=0)setMasterVolume(prevVolumes.__master||100);
+  else{prevVolumes.__master=masterVolume;setMasterVolume(0);}};
+applyVolumes();
+function appendChat(who,text,dm){
   const box=$("chatMsgs");
-  const div=document.createElement("div");div.className="chat-msg";
+  const div=document.createElement("div");div.className="chat-msg"+(dm?" dm":"");
   div.innerHTML="<b>"+esc(who)+"：</b><span class='chat-text'>"+esc(text)+"</span>";
   box.appendChild(div);box.scrollTop=box.scrollHeight;
 }
 function receiveChat(msg){
   if(!msg||seenChatIds.has(msg.id))return;
   seenChatIds.add(msg.id);
-  appendChat(msg.who,msg.text);
   const mine=msg.fromDevice?msg.fromDevice===deviceId
     :(me&&msg.who===displayName(me.seat,me.name));
+  const label=msg.dm
+    ?(mine?"🔒 私訊給 "+displayName(msg.toSeat,msg.toName)
+          :"🔒 私訊｜"+msg.who)
+    :msg.who;
+  appendChat(label,msg.text,!!msg.dm);
   if(!mine)playChatDing();
 }
+function handleDmChat(data){
+  const msg=data&&data.msg;
+  if(!msg||!me||msg.toName!==me.name)return; // private: never relay/show to others
+  receiveChat(msg);
+}
+/* Enter inserts a newline in the textarea; only the 送出 button sends */
 $("chatForm").onsubmit=e=>{
   e.preventDefault();
-  const text=$("chatInput").value.trim();if(!text)return;
-  $("chatInput").value="";
+  const text=$("chatInput").value.trim();if(!text||!me)return;
+  const target=$("chatTarget")?$("chatTarget").value:"room";
   const msg={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),
     who:displayName(me.seat,me.name),text:text,fromDevice:deviceId};
+  if(target&&target!=="room"){
+    let seat=null,name="";
+    try{[seat,name]=JSON.parse(target);}catch(_){}
+    if(!name){toast("請先選私訊對象");return;}
+    msg.dm=true;msg.toSeat=seat;msg.toName=name;
+    if(!sendDirectSync({type:"dmChat",msg:msg},seat,name)){
+      toast("私訊送不出去，對方可能離線（沒有改送共同聊天室）");return;
+    }
+    $("chatInput").value="";
+    receiveChat(msg);
+    return;
+  }
+  $("chatInput").value="";
   receiveChat(msg);
   if(canControl())sendSync({type:"chatMsg",msg:msg});
   else sendSync({type:"chat",msg:msg});
 };
 
+
+/* ---------------- identity cards （身份牌） ----------------
+   Main host types each seat's identity on THIS device only (never in
+   the broadcast state). Reveal sends it privately (endpoint message)
+   to that seat's player only: one by one, all at once, or the
+   remaining players who have not seen theirs yet. */
+let identityCards={},identitySent={},identityAcked={},identityRoomCode=null;
+let identityQueue=[],identityShowing=false,identityRowsSig="";
+function identityStoreKey(){return "werewolf-meet-identities-"+(me?me.code:"");}
+function loadIdentityStore(){
+  if(!me||identityRoomCode===me.code)return;
+  identityRoomCode=me.code;identityCards={};identitySent={};identityAcked={};
+  identityRowsSig="";
+  try{
+    const r=JSON.parse(localStorage.getItem(identityStoreKey())||"null");
+    if(r&&typeof r==="object"){
+      identityCards=r.cards||{};identitySent=r.sent||{};identityAcked=r.acked||{};}
+  }catch(e){}
+}
+function saveIdentityStore(){
+  if(!me)return;
+  try{localStorage.setItem(identityStoreKey(),JSON.stringify(
+    {cards:identityCards,sent:identitySent,acked:identityAcked}));}catch(e){}
+}
+function renderIdentityPanel(){
+  const wrap=$("identityWrap");if(!wrap)return;
+  const show=isMainHost()&&!!state;
+  wrap.classList.toggle("hidden",!show);
+  if(!show)return;
+  loadIdentityStore();
+  const merged=mergedSeats();
+  const sig=state.mode+"|"+Array.from({length:state.mode},(_,i)=>
+    merged[i+1]?merged[i+1].name:"").join(",");
+  const rows=$("identityRows");
+  if(sig!==identityRowsSig){
+    identityRowsSig=sig;rows.innerHTML="";
+    for(let n=1;n<=state.mode;n++){
+      const occ=merged[n];
+      const row=document.createElement("div");row.className="identity-row";
+      const who=document.createElement("div");who.className="who";
+      who.textContent=n+"號"+(occ?"｜"+occ.name:"（空位）");
+      who.title=who.textContent;
+      const inp=document.createElement("input");
+      inp.placeholder=n+"號身份，例如：狼人";inp.maxLength=20;
+      inp.value=identityCards[n]||"";inp.dataset.seat=n;
+      inp.setAttribute("aria-label",n+"號身份");
+      inp.oninput=()=>{identityCards[n]=inp.value;saveIdentityStore();};
+      const btn=document.createElement("button");btn.type="button";
+      btn.textContent=n+"號看牌";
+      btn.onclick=()=>revealIdentity(n,false);
+      const st=document.createElement("div");st.className="st";
+      st.dataset.identityStatus=n;
+      row.appendChild(who);row.appendChild(inp);
+      row.appendChild(btn);row.appendChild(st);
+      rows.appendChild(row);
+    }
+  }
+  let sentCount=0,occCount=0;
+  for(let n=1;n<=state.mode;n++){
+    const st=rows.querySelector('[data-identity-status="'+n+'"]');
+    const occ=merged[n];if(occ)occCount++;
+    if(identitySent[n])sentCount++;
+    if(st)st.textContent=identityAcked[n]?"✅ 已看":
+      identitySent[n]?"已送出":occ?"未看":"";
+  }
+  const el=$("identityStatus");
+  if(el)el.textContent="已送出 "+sentCount+" / "+occCount+" 位入座玩家；"+
+    "「剩餘玩家同時看牌」只給還沒送出的玩家。身份輸入只存在主持這台裝置。";
+}
+function revealIdentity(seat,quiet){
+  if(!isMainHost()||!state)return false;
+  loadIdentityStore();
+  const occ=mergedSeats()[seat];
+  const identity=String(identityCards[seat]||"").trim();
+  if(!occ){if(!quiet)toast(seat+"號還沒有人坐");return false;}
+  if(!identity){if(!quiet)toast("請先輸入"+seat+"號的身份");return false;}
+  if(seat===me.seat&&occ.name===me.name){
+    showIdentityCard(seat,identity);
+    identitySent[seat]=true;identityAcked[seat]=true;
+    saveIdentityStore();renderIdentityPanel();return true;
+  }
+  const ok=sendDirectSync({type:"identityCard",targetSeat:seat,
+    targetName:occ.name,identity:identity,fromSeat:me.seat,fromName:me.name},
+    seat,occ.name);
+  if(!ok){
+    if(!quiet)toast("私下送不到"+seat+"號｜"+occ.name+"（對方連線中），沒有公開送出");
+    return false;
+  }
+  identitySent[seat]=true;saveIdentityStore();renderIdentityPanel();
+  if(!quiet)toast("已私下給"+seat+"號｜"+occ.name+"看牌");
+  return true;
+}
+function revealIdentities(remainingOnly){
+  if(!isMainHost()||!state)return;
+  const merged=mergedSeats();
+  let sent=0,skip=0;
+  for(let n=1;n<=state.mode;n++){
+    if(!merged[n])continue;
+    if(remainingOnly&&identitySent[n])continue;
+    if(revealIdentity(n,true))sent++;else skip++;
+  }
+  renderIdentityPanel();
+  toast(sent?("已同時私下給 "+sent+" 位玩家看牌"+(skip?"，"+skip+" 位沒送出（沒輸入身份或連線中）":""))
+            :"沒有送出：請先輸入身份，確認玩家已入座");
+}
+$("identityAllBtn").onclick=()=>revealIdentities(false);
+$("identityRestBtn").onclick=()=>revealIdentities(true);
+$("identityClearBtn").onclick=()=>{
+  if(!confirm("清除全部身份輸入和看牌紀錄？"))return;
+  identityCards={};identitySent={};identityAcked={};identityRowsSig="";
+  saveIdentityStore();renderIdentityPanel();toast("身份已清除");
+};
+function showIdentityCard(seat,identity){
+  identityQueue.push({seat:seat,identity:identity});
+  if(identityShowing)return;
+  identityShowing=true;
+  const next=()=>{
+    const cur=identityQueue.shift();
+    if(!cur){identityShowing=false;
+      $("identityPrompt").classList.add("hidden");return;}
+    $("identityPromptWho").textContent=cur.seat+"號，你的身份是";
+    $("identityPromptCard").textContent=cur.identity;
+    $("identityPrompt").classList.remove("hidden");
+  };
+  $("identityPromptClose").onclick=next;
+  next();
+}
+function handleIdentityCard(data){
+  if(!me||data.targetName!==me.name)return; // only that player sees it
+  showIdentityCard(+data.targetSeat,String(data.identity||""));
+  if(data.fromName&&data.fromName!==me.name)
+    sendDirectSync({type:"identityAck",seat:+data.targetSeat,
+      name:me.name,toName:data.fromName},data.fromSeat,data.fromName);
+}
+function handleIdentityAck(data){
+  if(!isMainHost()||data.toName!==me.name)return;
+  loadIdentityStore();
+  identitySent[+data.seat]=true;identityAcked[+data.seat]=true;
+  saveIdentityStore();renderIdentityPanel();
+  toast(data.seat+"號｜"+data.name+" 已看牌");
+}
 
 /* ---------------- recording （錄影） ----------------
    Records the whole room on THIS device: a canvas composites every
@@ -3923,8 +4163,8 @@ function recDrawTile(c,x,y,w,h,t){
   }
   // name pill
   if(!t.empty&&!dead){
-    const label=displayName(t.seat,t.name)+(t.kind==="screen"?"・分享中":"")+
-      ((t.audioMuted||(media&&media.micOff))?" 🔇":"");
+    const label=displayName(t.seat,t.name)+
+      ((me&&t.seat===me.seat&&t.name===me.name&&(t.audioMuted||(media&&media.micOff)))?" 🔇":"");
     c.font="700 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
     const tw=c.measureText(label).width+18;
     c.fillStyle="rgba(0,0,0,.62)";
@@ -3934,6 +4174,17 @@ function recDrawTile(c,x,y,w,h,t){
     c.fillStyle="#fff";c.textAlign="left";c.textBaseline="middle";
     c.fillText(label,x+15,y+h-ph/2-5);
   }
+  {const pv=(!t.empty&&t.seat>=1&&state&&state.police)?state.police[t.name]:"";
+   const ptxt=pv==="up"?"上警":pv==="down"?"退水":pv==="badge"?"警徽":"";
+   if(ptxt&&!dead){
+     c.font="900 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
+     const tw2=c.measureText(ptxt).width+18,ph2=Math.max(22,h*0.14);
+     c.fillStyle=pv==="up"?"rgba(37,99,235,.92)":pv==="down"?"rgba(75,85,99,.92)":"rgba(180,83,9,.95)";
+     if(c.roundRect){c.beginPath();c.roundRect(x+w-tw2-6,y+h-ph2-6,tw2,ph2,ph2/2);c.fill();}
+     else c.fillRect(x+w-tw2-6,y+h-ph2-6,tw2,ph2);
+     c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
+     c.fillText(ptxt,x+w-tw2/2-6,y+h-ph2/2-5);
+   }}
   if(t.hand){
     c.font=Math.round(h*0.18)+"px sans-serif";
     c.textAlign="right";c.textBaseline="top";
@@ -3946,7 +4197,7 @@ function recDrawTile(c,x,y,w,h,t){
     typeof isTalking==="function"&&isTalking(t.seat,t.name);
   if(isSpeaker||talking){
     c.save();
-    c.strokeStyle=isSpeaker?"#f2c94c":"#a8c7fa";
+    c.strokeStyle=isSpeaker?"#2f7bff":"#a8c7fa";
     c.lineWidth=isSpeaker?5:4;
     c.strokeRect(x+2,y+2,w-4,h-4);
     c.restore();
@@ -4439,6 +4690,31 @@ function sendSync(obj){
     else if(hostConn&&hostConn.open)hostConn.send(obj);
   }catch(e){}
   return obj;
+}
+function sendDirectSync(obj,targetSeat,targetName){
+  if(!obj.id)obj.id=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,10);
+  seenSyncIds.add(obj.id);
+  const text="WM1:"+JSON.stringify(obj);
+  let sent=0;
+  try{if(state)syncParticipantSeats();}catch(e){}
+  const matching=[...participants.values()].filter(p=>
+    !p.isLocal&&p.kind==="camera"&&!p.placeholder&&p.name===targetName);
+  const seatMatch=matching.filter(p=>p.seat===targetSeat);
+  const targets=seatMatch.length?seatMatch:matching;
+  if(jitsiConference&&conferenceJoined&&jitsiConference.sendEndpointMessage){
+    targets.forEach(p=>{
+      try{jitsiConference.sendEndpointMessage(p.id,{wm1:text});sent++;}catch(e){}});
+  }
+  try{
+    if(me&&me.role==="host"){
+      Object.values(guestConns).forEach(c=>{
+        if(c&&c.open&&c._name===targetName){try{c.send(obj);sent++;}catch(e){}}});
+    }else if(hostConn&&hostConn.open&&state&&state.mainHost&&
+             state.mainHost.name===targetName){
+      hostConn.send(obj);sent++;
+    }
+  }catch(e){}
+  return sent>0;
 }
 function handleSyncText(text,via){
   try{handleSync(JSON.parse(text.slice(4)),via,null);}catch(e){}
@@ -5311,6 +5587,21 @@ function hostOnData(conn,data,via){
       aggregateMedia(seat,name);
       hostChanged();
     }
+  }else if(data.type==="policeBadge"){
+    const seat=+data.seat,name=String(data.name||"");
+    const v=["up","down","badge"].includes(data.value)?data.value:"";
+    const occ=seat>=1?seatOccupant(seat):null;
+    if(occ&&occ.name===name){
+      normalizeState(state);
+      if(v)state.police[name]=v;else delete state.police[name];
+      hostChanged();
+    }
+  }else if(data.type==="dmChat"){
+    handleDmChat(data);
+  }else if(data.type==="identityCard"){
+    handleIdentityCard(data);
+  }else if(data.type==="identityAck"){
+    handleIdentityAck(data);
   }else if(data.type==="hand"){
     let seat=+data.seat;const name=String(data.name||"");
     if(seat<0)return;
@@ -5389,6 +5680,18 @@ function guestOnData(data,via){
     if(data.targetName===me.name)toast(data.reason||"改觀戰／坐座位失敗，請再試一次");
   }else if(data.type==="muteAll"){
     muteSelf();
+  }else if(data.type==="muteExceptSpeaker"){
+    if(me.seat!==+data.seat){
+      const wasOn=!audioMuted;
+      muteSelf();updateToolbar();
+      if(wasOn)toast(data.seat+"號發言，你的麥克風已關閉");
+    }
+  }else if(data.type==="dmChat"){
+    handleDmChat(data);
+  }else if(data.type==="identityCard"){
+    handleIdentityCard(data);
+  }else if(data.type==="identityAck"){
+    handleIdentityAck(data);
   }else if(data.type==="mutePerson"){
     if(+data.targetSeat===me.seat&&data.targetName===me.name){
       muteSelf();updateToolbar();
@@ -5728,6 +6031,7 @@ function remainingNow(){
   return Math.max(0,t.remaining);
 }
 function playTimeUpDing(){
+  if(masterVolume<=0)return;
   try{
     const ctx=ensureTalkCtx();if(!ctx)return;
     const t0=ctx.currentTime;
@@ -5780,7 +6084,11 @@ function hostSetSpeaker(n,autoStart){
   ensureStateSeat(n);
   state.speaker=n;
   timerResetTo(state.timer.duration,state.timer.label);
-  if(autoStart)timerStart();
+  timerStart(); // designated speaker: timing starts immediately
+  /* everyone except the speaker is muted (spectators included);
+     the speaker opens their own mic */
+  sendSync({type:"muteExceptSpeaker",seat:n});
+  if(me.seat!==n)muteSelf();
   hostChanged();
 }
 function setSpeaker(n,autoStart){
