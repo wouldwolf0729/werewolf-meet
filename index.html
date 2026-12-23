@@ -709,17 +709,6 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           <div class="btn-row" style="margin-top:10px">
             <button type="button" id="muteAllBtn" style="width:100%">🔇 全員靜音</button>
           </div>
-          <div id="identityWrap" class="hidden">
-            <label>🃏 身份牌（只有主主持這台看得到輸入）</label>
-            <div class="hint" style="margin-top:0">先把每個號碼的身份打好，再按「幾號看牌」一個一個給，或同時給全部／剩餘玩家。身份只私下送給該號玩家，不會出現在共同聊天室，其他人看不到。</div>
-            <div class="btn-row" style="margin-top:10px">
-              <button type="button" id="identityAllBtn" class="primary">玩家同時看牌</button>
-              <button type="button" id="identityRestBtn" class="blue">剩餘玩家同時看牌</button>
-              <button type="button" id="identityClearBtn" class="ghost">清除全部</button>
-            </div>
-            <div id="identityRows"></div>
-            <div class="hint" id="identityStatus"></div>
-          </div>
           <div id="serverWrap">
           <label for="serverSel">視訊伺服器（畫面卡住時才切換，切換會重新連接幾秒）</label>
           <select id="serverSel">
@@ -728,6 +717,17 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           </select>
           <div class="hint">固定用預設這台（沒有 1 小時限制），不會自動切換、不用等畫面重連。只有畫面真的卡住時，主持人才自己手動切到另一台。</div>
           </div>
+        </div>
+        <div id="identityWrap" class="hidden">
+          <label>🃏 身份牌（只有坐主持位的人看得到輸入）</label>
+          <div class="hint" style="margin-top:0">先把每個號碼的身份打好，再按「幾號看牌」一個一個給，或同時給全部／剩餘玩家。身份只私下送給該號玩家（跳出身份卡＋私訊到聊天室給本人看），不會出現在共同聊天室，其他人看不到。共同主持和一般玩家不能輸入或控制身份。</div>
+          <div class="btn-row" style="margin-top:10px">
+            <button type="button" id="identityAllBtn" class="primary">玩家同時看牌</button>
+            <button type="button" id="identityRestBtn" class="blue">剩餘玩家同時看牌</button>
+            <button type="button" id="identityClearBtn" class="ghost">清除全部</button>
+          </div>
+          <div id="identityRows"></div>
+          <div class="hint" id="identityStatus"></div>
         </div>
         <label for="qualitySel">畫質（看別人＋自己的鏡頭）</label>
         <select id="qualitySel">
@@ -3885,10 +3885,16 @@ $("chatForm").onsubmit=e=>{
 
 
 /* ---------------- identity cards （身份牌） ----------------
-   Main host types each seat's identity on THIS device only (never in
-   the broadcast state). Reveal sends it privately (endpoint message)
-   to that seat's player only: one by one, all at once, or the
-   remaining players who have not seen theirs yet. */
+   ONLY the person sitting in the host seat (seat 0) may input/control
+   identities -- main host, co-hosts and regular players in numbered
+   seats or spectating may not, whatever their host permission.
+   Typed on THIS device only (never in the broadcast state). Reveal
+   sends it privately (endpoint message) to that seat's player only:
+   identity card overlay + a private DM in the chat room that only
+   that player (and the sender) can see. */
+function canIdentity(){
+  return !!me&&!!state&&me.seat===0&&!isSpectator()&&!auxMode;
+}
 let identityCards={},identitySent={},identityAcked={},identityRoomCode=null;
 let identityQueue=[],identityShowing=false,identityRowsSig="";
 function identityStoreKey(){return "werewolf-meet-identities-"+(me?me.code:"");}
@@ -3909,9 +3915,9 @@ function saveIdentityStore(){
 }
 function renderIdentityPanel(){
   const wrap=$("identityWrap");if(!wrap)return;
-  const show=isMainHost()&&!!state;
+  const show=canIdentity();
   wrap.classList.toggle("hidden",!show);
-  if(!show)return;
+  if(!show){const r=$("identityRows");if(r)r.innerHTML="";identityRowsSig="";return;}
   loadIdentityStore();
   const merged=mergedSeats();
   const sig=state.mode+"|"+Array.from({length:state.mode},(_,i)=>
@@ -3950,10 +3956,10 @@ function renderIdentityPanel(){
   }
   const el=$("identityStatus");
   if(el)el.textContent="已送出 "+sentCount+" / "+occCount+" 位入座玩家；"+
-    "「剩餘玩家同時看牌」只給還沒送出的玩家。身份輸入只存在主持這台裝置。";
+    "「剩餘玩家同時看牌」只給還沒送出的玩家。身份輸入只存在主持位這台裝置。";
 }
 function revealIdentity(seat,quiet){
-  if(!isMainHost()||!state)return false;
+  if(!canIdentity())return false;
   loadIdentityStore();
   const occ=mergedSeats()[seat];
   const identity=String(identityCards[seat]||"").trim();
@@ -3964,9 +3970,15 @@ function revealIdentity(seat,quiet){
     identitySent[seat]=true;identityAcked[seat]=true;
     saveIdentityStore();renderIdentityPanel();return true;
   }
-  const ok=sendDirectSync({type:"identityCard",targetSeat:seat,
+  const dmMsg={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),
+    who:displayName(me.seat,me.name),text:"🃏 你的身份是："+identity,
+    dm:true,toSeat:seat,toName:occ.name,fromDevice:deviceId};
+  const dmOk=sendDirectSync({type:"dmChat",msg:dmMsg},seat,occ.name);
+  const cardOk=sendDirectSync({type:"identityCard",targetSeat:seat,
     targetName:occ.name,identity:identity,fromSeat:me.seat,fromName:me.name},
     seat,occ.name);
+  const ok=dmOk||cardOk;
+  if(ok)receiveChat(dmMsg); // sender copy: 私訊給 N號｜暱稱
   if(!ok){
     if(!quiet)toast("私下送不到"+seat+"號｜"+occ.name+"（對方連線中），沒有公開送出");
     return false;
@@ -3976,7 +3988,7 @@ function revealIdentity(seat,quiet){
   return true;
 }
 function revealIdentities(remainingOnly){
-  if(!isMainHost()||!state)return;
+  if(!canIdentity())return;
   const merged=mergedSeats();
   let sent=0,skip=0;
   for(let n=1;n<=state.mode;n++){
@@ -3991,6 +4003,7 @@ function revealIdentities(remainingOnly){
 $("identityAllBtn").onclick=()=>revealIdentities(false);
 $("identityRestBtn").onclick=()=>revealIdentities(true);
 $("identityClearBtn").onclick=()=>{
+  if(!canIdentity())return;
   if(!confirm("清除全部身份輸入和看牌紀錄？"))return;
   identityCards={};identitySent={};identityAcked={};identityRowsSig="";
   saveIdentityStore();renderIdentityPanel();toast("身份已清除");
@@ -4011,14 +4024,14 @@ function showIdentityCard(seat,identity){
   next();
 }
 function handleIdentityCard(data){
-  if(!me||data.targetName!==me.name)return; // only that player sees it
+  if(!me||data.targetName!==me.name||+data.fromSeat!==0)return; // only host-seat sender // only that player sees it
   showIdentityCard(+data.targetSeat,String(data.identity||""));
   if(data.fromName&&data.fromName!==me.name)
     sendDirectSync({type:"identityAck",seat:+data.targetSeat,
       name:me.name,toName:data.fromName},data.fromSeat,data.fromName);
 }
 function handleIdentityAck(data){
-  if(!isMainHost()||data.toName!==me.name)return;
+  if(!canIdentity()||data.toName!==me.name)return;
   loadIdentityStore();
   identitySent[+data.seat]=true;identityAcked[+data.seat]=true;
   saveIdentityStore();renderIdentityPanel();
