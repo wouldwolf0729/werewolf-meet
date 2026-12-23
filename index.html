@@ -2970,11 +2970,10 @@ function bgResizeCanvas(){
   if(bgCanvas.width!==sz.w||bgCanvas.height!==sz.h){
     bgCanvas.width=sz.w;bgCanvas.height=sz.h;
     bgPerson.width=sz.w;bgPerson.height=sz.h;
-    /* mask work canvases stay small (384x216): the model mask is only
-       256px anyway, and the alpha binarisation below runs per pixel,
-       so small keeps phones smooth; upscaling to full size feathers
-       the edge by ~3px */
-    const mw=sz.h>=720?384:320,mh=Math.round(mw*9/16);
+    /* mask work canvas 640x360 (desktop/tablet) / 512x288 (phone):
+       higher than before so the binarised edge hugs the person with
+       only ~1-2px feather on upscale, not a 3px coloured halo */
+    const mw=sz.h>=720?640:512,mh=Math.round(mw*9/16);
     if(bgMask){bgMask.width=mw;bgMask.height=mh;}
     if(bgMaskExp){bgMaskExp.width=sz.w;bgMaskExp.height=sz.h;}
     if(bgMaskPrev){bgMaskPrev.width=mw;bgMaskPrev.height=mh;}
@@ -3115,24 +3114,18 @@ function bgOnResults(res){
   pc.clearRect(0,0,w,h);
   bgDrawCover(pc,res.image,w,h);
   if(res.segmentationMask&&bgMaskCtx&&bgMaskExpCtx){
-    /* Strong binarisation (2026-12-23, user: whole person translucent/
-       foggy on the castle background, face eaten). The old alpha-boost
-       (mask drawn over itself x6) still left weak-model areas at
-       alpha ~0.5, so the castle showed through the body. Now the mask
-       is remapped per pixel on the small work canvas with a steep
-       curve: alpha <=0.02 -> 0, >=0.13 -> 1 (fully solid person),
-       smoothstep between. The low 0.13 cut also expands the outline
-       a few px past the model's 0.5 edge, which is what stops the
-       face/fingers being eaten; the faint bright-wall halo sits
-       under 0.02 and is cut to zero; a slightly stronger halo pixel
-       stays under ~25% alpha in a 1-2px ring, far less visible than
-       a translucent body.
-       Upscaling 384->1280 feathers only the outermost ~3px.
-       Temporal fill: last frame's binarised mask at 70% under the
-       current one covers one-frame face holes (a fast hand leaves at
-       most a one-frame 70% ghost). Tiny 2px dilation at 35% rounds
-       notches. This is as close to Meet as a free in-browser model
-       gets; Meet's own model/hardware still wins on hair strands. */
+    /* Tight edge (2026-12-23, user: "要弄到完全貼到人物的邊緣"
+       / "要完全貼邊", face close-up showed pink/green colour
+       fringe). The previous low 0.13 cut + 2px dilation + 70%
+       temporal fill expanded the outline past the person, so a
+       ring of the original room (bright wall, coloured objects)
+       was kept around the face -- that ring is the colour fringe.
+       Now the cut sits at the model's own edge: alpha <=0.07 -> 0,
+       >=0.40 -> 1 (fully solid, weak face areas stay solid),
+       smoothstep between, NO dilation, temporal fill only 45%.
+       Mask work canvas raised to 640 wide so upscaling feathers
+       ~1-2px instead of ~3px. Edge hugs the person: nothing extra
+       kept outside, face/fingers (alpha >=0.4) not eaten. */
     const mc=bgMaskCtx,mw=bgMask.width,mh=bgMask.height;
     mc.save();
     mc.globalCompositeOperation="source-over";
@@ -3146,9 +3139,9 @@ function bgOnResults(res){
       const id=mc.getImageData(0,0,mw,mh),px=id.data;
       for(let i=3;i<px.length;i+=4){
         const a=px[i];
-        if(a<=6)px[i]=0;
-        else if(a>=32)px[i]=255;
-        else{const t=(a-6)/26;px[i]=Math.round(255*t*t*(3-2*t));}
+        if(a<=18)px[i]=0;
+        else if(a>=102)px[i]=255;
+        else{const t=(a-18)/84;px[i]=Math.round(255*t*t*(3-2*t));}
       }
       mc.putImageData(id,0,0);
     }catch(e){/* tainted/old browser: fall through with the raw mask */}
@@ -3160,16 +3153,11 @@ function bgOnResults(res){
     ec.imageSmoothingEnabled=true;
     try{ec.imageSmoothingQuality="high";}catch(e){}
     if(bgMaskHasPrev&&bgMaskPrev){
-      ec.globalAlpha=0.7;
+      ec.globalAlpha=0.45;
       ec.drawImage(bgMaskPrev,0,0,w,h); /* temporal fill for face holes */
     }
     ec.globalAlpha=1;
-    ec.drawImage(bgMask,0,0,w,h);
-    const d=2;
-    ec.globalAlpha=0.35;
-    ec.drawImage(bgMask,d,0,w,h);ec.drawImage(bgMask,-d,0,w,h);
-    ec.drawImage(bgMask,0,d,w,h);ec.drawImage(bgMask,0,-d,w,h);
-    ec.globalAlpha=1;
+    ec.drawImage(bgMask,0,0,w,h); /* no dilation: edge stays tight */
     ec.restore();
     if(bgMaskPrevCtx){
       bgMaskPrevCtx.save();
