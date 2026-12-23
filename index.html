@@ -73,20 +73,15 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   border:3px solid transparent;container-type:inline-size}
 /* desktop / phone-landscape tiles are long 16:9; phone portrait keeps the
    settled 4:3 size (layoutGrid). Video cover-fills, never stretched. */
-.vtile.speaking{border-color:#22c55e;border-width:4px;z-index:3;
-  box-shadow:0 0 0 3px rgba(34,197,94,.85),0 0 18px 4px rgba(34,197,94,.65),inset 0 0 0 2px rgba(34,197,94,.7)}
+/* talking: blue-white frame like Google Meet (user screenshot), frame only,
+   no 「講話中」 label */
+.vtile.speaking{border-color:#a8c7fa;border-width:4px;z-index:3;
+  box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 16px 4px rgba(138,180,248,.75),inset 0 0 0 2px rgba(255,255,255,.85)}
 .vtile.turn{border-color:var(--accent)}
-/* timer speaker (yellow) + actually talking (green): green frame wins,
-   yellow stays as the outer ring so both are readable at once */
-.vtile.turn.speaking{border-color:#22c55e;
-  box-shadow:0 0 0 3px rgba(34,197,94,.9),0 0 0 6px rgba(245,197,66,.85),0 0 18px 6px rgba(34,197,94,.6),inset 0 0 0 2px rgba(34,197,94,.7)}
-.vtile .talk-badge{position:absolute;right:2.6cqw;bottom:2.6cqw;z-index:7;display:none;
-  align-items:center;gap:4px;background:#16a34a;color:#fff;font-weight:900;
-  font-size:14px;font-size:clamp(11px,4.6cqw,15px);padding:4px 10px;padding:1.2cqw 3cqw;
-  border-radius:999px;box-shadow:0 2px 8px #000a;white-space:nowrap}
-.vtile.speaking .talk-badge{display:flex}
-.vtile .talk-badge .wave{display:inline-block;animation:talkWave .7s ease-in-out infinite alternate}
-@keyframes talkWave{from{transform:scaleY(.65)}to{transform:scaleY(1.15)}}
+/* timer speaker (yellow) + actually talking (blue-white): blue-white frame
+   wins, yellow stays as the outer ring so both are readable at once */
+.vtile.turn.speaking{border-color:#a8c7fa;
+  box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 0 6px rgba(245,197,66,.9),0 0 16px 6px rgba(138,180,248,.65),inset 0 0 0 2px rgba(255,255,255,.85)}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
   object-fit:cover!important;object-position:center;background:#101827}
@@ -1233,7 +1228,6 @@ function buildTile(p){
   el.dataset.pid=p.id;
   el.innerHTML='<div class="avatar"><div class="circle"></div></div>'+
     '<div class="seat-badge"><span class="badge-num"></span></div><div class="hand-badge hidden">✋</div>'+
-    '<div class="talk-badge">🎙<span class="wave">▂▄▆</span>講話中</div>'+
     '<div class="name-pill"></div>'+
     '<div class="dead-overlay hidden"><div class="dead-name"></div><div class="dead-stamp">淘汰</div></div>';
   p.el=el;
@@ -1361,7 +1355,7 @@ function layoutGrid(tiles,shareTile){
 }
 
 /* ---------------- talking frame (voice activity) ----------------
-   Anyone actually talking gets a bright green frame + 🎙 badge on their
+   Anyone actually talking gets a blue-white frame (no label) on their
    seat tile, including on their own device. Detection is by audio level,
    not dominant-speaker alone: the local mic is analysed on this device
    (so you see your own frame), and every remote audio track is analysed
