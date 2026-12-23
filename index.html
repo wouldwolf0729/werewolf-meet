@@ -86,6 +86,8 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
   object-fit:cover!important;object-position:center;background:#101827}
 .vtile.screen video{object-fit:contain!important;background:#000}
+.vtile.screen{border-color:rgba(245,197,66,.85)}
+.vtile.screen .name-pill{background:rgba(120,82,0,.88)}
 .vtile .avatar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .vtile .avatar .circle{width:auto;height:min(88px,78%);height:min(30cqw,78%);aspect-ratio:1;border-radius:50%;
   background:var(--accent2);color:#fff;font-weight:900;font-size:42px;font-size:14cqw;
@@ -1715,6 +1717,33 @@ function tileList(){
     if(regHost&&t.name!==regHost)return false;
     return true; // same-name aux host devices deduped below (camera one shown)
   });
+  // screen share sits IN the sharer's own seat tile (user: 分享畫面也塞在
+  // 一個座位), never enlarged on top: an active share replaces that
+  // seat's camera tile, so no tile moves and nobody else shifts.
+  // Stopping the share removes the screen tile and the camera tile
+  // (still in participants) comes back in the same seat.
+  {
+    const shares=tiles.filter(t=>t.kind==="screen"&&t.videoTrack&&!t.videoMuted&&
+      t.seat!==null&&t.seat!==undefined&&t.seat>=0);
+    if(shares.length){
+      const shareSeats=new Set(shares.map(t=>t.seat));
+      tiles=tiles.filter(t=>{
+        if(t.kind==="screen")
+          return shares.includes(t); // inactive share: no tile at all
+        if(t.kind==="camera"&&shareSeats.has(t.seat)){
+          const sh=shares.find(x=>x.seat===t.seat);
+          // hide only the sharer's own camera (aux devices same name);
+          // a different person in that seat (stale share) keeps their tile
+          if(sh&&sh.name===t.name)return false;
+          if(sh&&!tiles.some(x=>x.kind==="camera"&&x.seat===t.seat&&x.name===sh.name))
+            return false; // sharer camera not present: share still takes the seat
+        }
+        return true;
+      });
+    }else{
+      tiles=tiles.filter(t=>t.kind!=="screen");
+    }
+  }
   // aux devices: one tile per seat, prefer the device whose camera is on
   {
     const best=new Map(),keep=new Set();
@@ -1731,9 +1760,9 @@ function tileList(){
   // so joining/leaving never moves or reorders the other tiles
   const mode=(state&&state.mode)||(me&&me.mode)||12;
   const seats=mergedSeats();
-  const presentSeats=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat!==null&&t.seat!==undefined).map(t=>t.seat));
+  const presentSeats=new Set(tiles.filter(t=>(t.kind==="camera"||t.kind==="screen")&&t.seat!==null&&t.seat!==undefined).map(t=>t.seat));
   const hosts=mergedHosts();
-  const presentHostNames=new Set(tiles.filter(t=>t.kind==="camera"&&t.seat===0).map(t=>t.name));
+  const presentHostNames=new Set(tiles.filter(t=>(t.kind==="camera"||t.kind==="screen")&&t.seat===0).map(t=>t.name));
   if(hosts.length){
     const h=hosts[0];
     if(!presentHostNames.has(h.name))
@@ -1752,7 +1781,7 @@ function tileList(){
   }
   const hostOrder=new Map(hosts.map((h,i)=>[h.name,i]));
   tiles.sort((a,b)=>{
-    const rank=t=>t.kind==="screen"?-1:(t.seat===0?0:(t.seat?t.seat:99));
+    const rank=t=>t.seat===0?0:(t.seat?t.seat:99); // share tile ranks by its seat
     const d=rank(a)-rank(b);
     if(d)return d;
     if(a.seat===0&&b.seat===0){
@@ -1865,9 +1894,10 @@ function layoutGrid(tiles,shareTile){
   const grid=$("videoGrid"),stage=$("videoStage");
   const keepScroll=stage.scrollTop;
   const W=stage.clientWidth||800,H=stage.clientHeight||600;
-  const normal=tiles.filter(t=>t!==shareTile);
-  const hostTiles=normal.filter(t=>t.seat===0&&t.kind==="camera").slice(0,1);
-  const players=normal.filter(t=>!(t.seat===0&&t.kind==="camera"));
+  shareTile=null; // share sits in its seat tile, never a big top row
+  const normal=tiles;
+  const hostTiles=normal.filter(t=>t.seat===0).slice(0,1);
+  const players=normal.filter(t=>t.seat!==0);
   const phonePortrait=(typeof effPortrait==="function")?effPortrait():
     (window.innerWidth<=700&&window.innerHeight>=window.innerWidth); // by window: opening a panel shrinks stage height, tiles must stay portrait 2-col full size
   const phoneLandscape=!phonePortrait&&
@@ -2102,7 +2132,7 @@ function renderVideo(){
   if(!me)return;
   const grid=$("videoGrid");
   const tiles=tileList();
-  const shareTile=tiles.find(t=>t.kind==="screen"&&t.videoTrack&&!t.videoMuted)||null;
+  const shareTile=null; // share occupies the sharer seat tile (tileList)
   const seen=new Set();
   tiles.forEach(p=>{
     seen.add(p.id);
@@ -2118,21 +2148,21 @@ function renderVideo(){
     el.dataset.pname=p.name||"";
     el.dataset.empty=p.empty?"1":"";
     el.classList.toggle("speaking",!dead&&!p.empty&&isTalking(p.seat,p.name));
-    el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&p.kind==="camera"&&!dead);
+    el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&!dead);
     
-    el.style.order=(shareTile&&p===shareTile)?"-1":"0";
+    el.style.order="0";
     const badgeEl=el.querySelector(".seat-badge");
     badgeEl.querySelector(".badge-num").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
     badgeEl.classList.toggle("wide",!!p.seat&&p.seat>=10);
     el.classList.toggle("empty-tile",!!p.empty);
     el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
     const label=p.kind==="screen"
-      ?displayName(p.seat,p.name)+" 的畫面"
+      ?displayName(p.seat,p.name)+"・分享中"
       :((p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name);
     const pill=el.querySelector(".name-pill");
-    pill.innerHTML=esc(label)+(((p.audioMuted||(media&&media.micOff))&&p.kind==="camera"&&!p.empty)?" 🔇":"");
+    pill.innerHTML=esc(label)+(((p.audioMuted||(media&&media.micOff))&&!p.empty)?" 🔇":"");
     pill.style.display=(dead||p.empty)?"none":"";
-    const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(media&&media.camOff);
+    const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
     const v=el.querySelector("video");
     if(v)v.style.display=showVideo?"":"none";
     const avatar=el.querySelector(".avatar");
@@ -3060,7 +3090,7 @@ $("chatForm").onsubmit=e=>{
 
 /* ---------------- recording （錄影） ----------------
    Records the whole room on THIS device: a canvas composites every
-   seat tile (host + players + shared screen, out stamp, night cover,
+   seat tile (host + players, share in the sharer seat, out stamp, night cover,
    timer bar) and WebAudio mixes every open microphone (mine only
    while my mic is on; anyone muted is simply not heard, exactly as
    in the room). Stop downloads the file (mp4 where the browser
@@ -3116,7 +3146,7 @@ function recDrawTile(c,x,y,w,h,t){
   const dead=!!(occ&&occ.alive===false&&!t.empty);
   const media=(state&&state.media&&t.seat!==null&&t.seat!==undefined&&!t.empty)
     ?state.media[mediaKey(t.seat,t.name)]:null;
-  const camOff=t.empty||t.videoMuted||(media&&media.camOff)||!t.videoTrack;
+  const camOff=t.empty||t.videoMuted||(t.kind==="camera"&&media&&media.camOff)||!t.videoTrack;
   const v=(t.el&&t.el.querySelector)?t.el.querySelector("video"):null;
   if(!dead&&!camOff&&v&&v.readyState>=2&&v.videoWidth>0){
     // cover-fit like the on-screen tile (share screen: contain)
@@ -3154,7 +3184,7 @@ function recDrawTile(c,x,y,w,h,t){
     c.restore();
   }
   // seat badge
-  if(t.kind!=="screen"&&t.seat!==null&&t.seat!==undefined&&t.seat>=0){
+  if(t.seat!==null&&t.seat!==undefined&&t.seat>=0){
     const bs=Math.max(26,Math.min(44,h*0.20));
     c.fillStyle="#171208";c.fillRect(x+6,y+6,bs,bs);
     c.strokeStyle="#c9a227";c.lineWidth=2;c.strokeRect(x+6,y+6,bs,bs);
@@ -3163,8 +3193,8 @@ function recDrawTile(c,x,y,w,h,t){
     c.fillText(t.seat===0?"主":String(t.seat),x+6+bs/2,y+6+bs/2+1);
   }
   // name pill
-  if(!t.empty&&!dead&&t.kind!=="screen"){
-    const label=displayName(t.seat,t.name)+
+  if(!t.empty&&!dead){
+    const label=displayName(t.seat,t.name)+(t.kind==="screen"?"・分享中":"")+
       ((t.audioMuted||(media&&media.micOff))?" 🔇":"");
     c.font="700 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
     const tw=c.measureText(label).width+18;
@@ -3225,18 +3255,12 @@ function recDrawFrame(){
     c.font="900 54px sans-serif";
     c.fillText("🌙 天黑請閉眼",W/2,H/2);
   }else{
-    const tiles=tileList();
-    const share=tiles.find(t=>t.kind==="screen")||null;
-    const normal=tiles.filter(t=>t!==share);
+    const tiles=tileList(); // share already sits in the sharer seat tile
+    const normal=tiles;
     const mode=(state&&state.mode)||12;
     const cols=mode>10?5:4;
     const gap=8,pad=10;
     let top=barH+pad;
-    if(share){
-      const sh=Math.round((H-barH)*0.52);
-      recDrawTile(c,pad,top,W-pad*2,sh,share);
-      top+=sh+gap;
-    }
     const rows=Math.ceil(normal.length/cols);
     const availH=H-top-pad;
     let tw=(W-pad*2-gap*(cols-1))/cols;
