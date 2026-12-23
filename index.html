@@ -862,6 +862,19 @@ function normalizeState(st){
   if(!st.seats)st.seats={};
   if(!Array.isArray(st.hosts))st.hosts=[];
   if(!Array.isArray(st.spectators))st.spectators=[];
+  /* one spectator per nickname: the same device can be registered twice
+     (hello with a fresh deviceId after refresh/reconnect, plus the
+     video-inferred "video-<id>" entry) and showed as two people */
+  {const byName=new Map();
+   for(const x of st.spectators){if(!x||!x.name)continue;
+     const cur=byName.get(x.name);
+     if(!cur){byName.set(x.name,x);continue;}
+     if(x.main)cur.main=true;
+     if(x.coHost)cur.coHost=true;
+     if(x.online!==false)cur.online=true;
+     const real=d=>d&&String(d).indexOf("video-")!==0;
+     if(real(x.deviceId)&&!real(cur.deviceId))cur.deviceId=x.deviceId;}
+   st.spectators=[...byName.values()];}
   if(typeof st.serverSince!=="number"||!st.serverSince)st.serverSince=Date.now();
   if(!st.media)st.media={};
   if(!st.devices)st.devices={};
@@ -5137,10 +5150,11 @@ function hostOnData(conn,data,via){
     if(data.spectator||seat===-1){
       if(!name)return;
       const devId=String(data.deviceId||"");
-      let sp=state.spectators.find(x=>devId&&x.deviceId===devId);
+      let sp=state.spectators.find(x=>devId&&x.deviceId===devId)
+        ||state.spectators.find(x=>x.name===name);
       const isNew=!sp||sp.online===false;
       if(!sp){sp={name:name,online:true,deviceId:devId};state.spectators.push(sp);}
-      sp.name=name;sp.online=true;
+      sp.name=name;sp.online=true;if(devId)sp.deviceId=devId;
       if(conn){conn._key="spec:"+devId;conn._seat=-1;conn._name=name;conn._deviceId=devId;
         conn._spectator=true;guestConns[conn._key]=conn;}
       hostChanged();
@@ -5566,11 +5580,16 @@ function mergedSpectators(){
   const out=[],seen=new Set();
   const add=(name,deviceId,online,main,coHost,micOff)=>{
     if(!name||online===false)return;
-    const key=deviceId?("d:"+deviceId):("n:"+name);
+    /* dedupe by nickname across all three sources (synced list, video
+       participants, self): keying by deviceId counted the synced entry
+       and the video fallback entry as two spectators */
+    const key="n:"+name;
     if(seen.has(key)){
-      const e=out.find(x=>(x.deviceId?("d:"+x.deviceId):("n:"+x.name))===key);
+      const e=out.find(x=>x.name===name);
       if(e){if(main)e.main=true;if(coHost)e.coHost=true;
-        if(micOff===false)e.micOff=false;}
+        if(micOff===false)e.micOff=false;
+        const real=d=>d&&String(d).indexOf("video-")!==0;
+        if(real(deviceId)&&!real(e.deviceId))e.deviceId=deviceId;}
       return;}
     seen.add(key);
     out.push({name:name,deviceId:deviceId||"",online:true,main:!!main,coHost:!!coHost,
