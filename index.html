@@ -707,6 +707,17 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
 
       <div class="panel" data-panel="control">
         <h3>🎛 房間控制</h3>
+        <div id="identityWrap" class="hidden" style="border:2px solid var(--accent);border-radius:14px;padding:12px;margin:10px 0;background:rgba(255,193,7,.08)">
+          <label style="font-size:19px;font-weight:900">🃏 身份區（只有主持位看得到）</label>
+          <div class="hint" style="margin-top:0">先輸入每位玩家的身份，再按數字按鈕（1～10／12）私訊該玩家領身份；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。</div>
+          <div class="btn-row" style="margin-top:10px">
+            <button type="button" id="identityAllBtn" class="primary">同時領身份</button>
+            <button type="button" id="identityRestBtn" class="blue">剩餘的人領身份</button>
+            <button type="button" id="identityClearBtn" class="ghost">清除全部</button>
+          </div>
+          <div id="identityRows"></div>
+          <div class="hint" id="identityStatus"></div>
+        </div>
         <div class="btn-row">
           <button type="button" id="copyCodeBtn">複製房間碼</button>
           <button type="button" id="copyLinkBtn">複製邀請連結</button>
@@ -723,17 +734,6 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           </select>
           <div class="hint">固定用預設這台（沒有 1 小時限制），不會自動切換、不用等畫面重連。只有畫面真的卡住時，主持人才自己手動切到另一台。</div>
           </div>
-        </div>
-        <div id="identityWrap" class="hidden">
-          <label>🃏 身份區（只有主持位看得到）</label>
-          <div class="hint" style="margin-top:0">先輸入每位玩家的身份，再按數字按鈕（1～10／12）私訊該玩家領身份；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。</div>
-          <div class="btn-row" style="margin-top:10px">
-            <button type="button" id="identityAllBtn" class="primary">同時領身份</button>
-            <button type="button" id="identityRestBtn" class="blue">剩餘的人領身份</button>
-            <button type="button" id="identityClearBtn" class="ghost">清除全部</button>
-          </div>
-          <div id="identityRows"></div>
-          <div class="hint" id="identityStatus"></div>
         </div>
         <label for="qualitySel">畫質（看別人＋自己的鏡頭）</label>
         <select id="qualitySel">
@@ -1486,7 +1486,7 @@ document.querySelectorAll("[data-tab]").forEach(b=>{
     const sb=$("sidebar"),tab=b.dataset.tab;
     const already=sb.classList.contains("open")&&b.classList.contains("on");
     document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("on"));
-    document.querySelectorAll("#sidebar .panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===tab));
+    document.querySelectorAll("#sidebar .panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===tab));if(typeof renderIdentityPanel==="function")renderIdentityPanel();
     if(already){sb.classList.remove("open");}
     else{b.classList.add("on");sb.classList.add("open");
       if(typeof closeMoreMenuSilent==="function")closeMoreMenuSilent(); // menu+panel never stack
