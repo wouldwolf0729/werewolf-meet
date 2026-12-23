@@ -3381,17 +3381,21 @@ function remainingNow(){
   if(t.running&&t.endsAt)return Math.max(0,(t.endsAt-(Date.now()+clockOffset))/1000);
   return Math.max(0,t.remaining);
 }
-function speak(text){
+function playTimeUpDing(){
   try{
-    const u=new SpeechSynthesisUtterance(text);
-    u.lang="zh-TW";u.rate=1.05;
-    const v=speechSynthesis.getVoices().find(v=>/zh[-_]TW/i.test(v.lang))||
-            speechSynthesis.getVoices().find(v=>/^zh/i.test(v.lang));
-    if(v)u.voice=v;
-    speechSynthesis.speak(u);
+    const ctx=ensureTalkCtx();if(!ctx)return;
+    const t0=ctx.currentTime;
+    [[1046,0],[1046,0.28]].forEach(([freq,off])=>{
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.type="sine";o.frequency.value=freq;
+      g.gain.setValueAtTime(0.0001,t0+off);
+      g.gain.exponentialRampToValueAtTime(0.22,t0+off+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+off+0.24);
+      o.connect(g);g.connect(ctx.destination);
+      o.start(t0+off);o.stop(t0+off+0.27);
+    });
   }catch(e){}
 }
-const NUM_WORDS={5:"五",4:"四",3:"三",2:"二",1:"一"};
 function tickTimer(){
   if(!me||!state)return;
   const rem=remainingNow(),t=state.timer;
@@ -3405,12 +3409,10 @@ function tickTimer(){
   $("progressBar").classList.toggle("warn",warn);
   document.body.classList.toggle("flash",t.running&&rem<=5&&rem>0);
   if(me.role==="host"&&t.running){
-    const whole=Math.ceil(rem);
-    if(whole>=1&&whole<=5&&lastSpoken!==whole){lastSpoken=whole;speak(NUM_WORDS[whole]);}
     if(rem<=0){
       t.running=false;t.remaining=0;t.endsAt=null;t.finished=true;
       document.body.classList.remove("flash");
-      speak("時間到，時間到");lastSpoken=null;
+      playTimeUpDing();lastSpoken=null;
       hostChanged();toast("時間到");
     }
   }
@@ -3516,7 +3518,6 @@ $("serverSel").onchange=e=>{
   toast("切換視訊伺服器，重新連接中");
   startJitsi(state.server);
 };
-if(window.speechSynthesis)speechSynthesis.getVoices();
 </script>
 </body>
 </html>
