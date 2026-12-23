@@ -296,12 +296,20 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 /* phone-portrait bottom: 4 big buttons + pull-up menu (hidden elsewhere) */
 #menuBtn{display:none}
 #moreMenu{display:none}
-/* ---------- tablet ---------- */
-@media (max-width:1100px) and (min-width:701px){
-  #bigTime{font-size:64px}
+/* ---------- tablet = desktop layout (user: 平板版跟電腦一樣) ----------
+   A tablet (both screen sides >=600px, e.g. 768x1024 portrait or
+   1024x768 / 1366x768 landscape) uses the desktop layout: host/1/2/3
+   rows, one bottom button row + 計時/座位/控制 tabs, no phone menu.
+   The phone blocks below therefore only match when the short side is
+   phone-sized. The manual phone orientation setting does not apply. */
+@media (min-width:600px) and (min-height:600px){
+  #sidebar{width:100%}
+  #sidebar .panel{width:100%;max-width:900px;margin:0 auto}
+  #menuBtn{display:none}
+  #moreMenu{display:none}
 }
 /* ---------- phone portrait: video dominates ---------- */
-@media (max-width:700px){
+@media (max-width:599px), (max-width:700px) and (max-height:599px){
   .home-grid{grid-template-columns:1fr}
   #home h1{font-size:33px}
   #topbar{height:44px;flex-basis:44px;padding:0 10px;gap:7px}
@@ -353,7 +361,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 }
 
 /* ---------- phone portrait only: big bottom buttons + pull-up menu ---------- */
-@media (max-width:700px) and (orientation:portrait){
+@media (max-width:599px) and (orientation:portrait), (max-width:700px) and (max-height:599px) and (orientation:portrait){
   :root{--barH:68px}
   #buttonBar{gap:8px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));overflow:visible}
   #videoToolbar{flex:1 1 0;gap:8px}
@@ -1257,13 +1265,16 @@ const portraitMQ=window.matchMedia("(max-width:700px) and (orientation:portrait)
 let orientMode="auto";
 try{const o=localStorage.getItem("werewolf-meet-orient");
   if(["auto","portrait","landscape"].includes(o))orientMode=o;}catch(e){}
-function phoneLike(){return Math.min(window.innerWidth,window.innerHeight)<=820;}
+function tabletLike(){return Math.min(window.innerWidth,window.innerHeight)>=600;}
+function phoneLike(){return !tabletLike()&&Math.min(window.innerWidth,window.innerHeight)<=820;}
 function effPortrait(){
+  if(tabletLike())return false; // tablet = desktop layout, orientation setting does not apply
   if(phoneLike()&&orientMode==="portrait")return true;
   if(phoneLike()&&orientMode==="landscape")return false;
   return portraitMQ.matches||(window.innerWidth<=700&&window.innerHeight>=window.innerWidth);
 }
 function effPhoneLandscape(){
+  if(tabletLike())return false; // tablet = desktop layout
   if(effPortrait())return false;
   if(phoneLike()&&orientMode==="landscape")return true;
   return window.matchMedia("(orientation:landscape) and (max-height:520px)").matches;
@@ -1378,6 +1389,7 @@ async function lockScreenOrient(mode){
     closeMoreMenuSilent();
     arrangeBottomBar();
     if(me)requestAnimationFrame(()=>renderVideo());
+    if(tabletLike()){toast("平板版跟電腦版一樣，畫面方向設定只影響手機");return;}
     const ok=await lockScreenOrient(orientMode);
     if(ok)toast(orientMode==="auto"?"畫面方向：自動（跟著手機轉）":
       orientMode==="portrait"?"畫面方向：直式（手機螢幕轉直）":
@@ -2591,7 +2603,7 @@ $("stageFullBtn").onclick=toggleFullscreen;
 function onFullscreenChange(){
   if(!document.fullscreenElement&&!document.webkitFullscreenElement)
     lastFullscreenExitAt=Date.now();
-  else if(orientMode!=="auto"&&orientSupported())
+  else if(phoneLike()&&orientMode!=="auto"&&orientSupported())
     screen.orientation.lock(orientMode).catch(()=>{});
   syncFullBtns();
   if(!me)return;
