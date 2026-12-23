@@ -3944,7 +3944,12 @@ function receiveChat(msg){
           :"🔒 私訊｜"+msg.who)
     :msg.who;
   appendChat(label,msg.text,!!msg.dm);
-  if(!mine)playChatDing();
+  /* identity reveal is silent (user 2026-12-24: no 燈燈聲 when
+     receiving 身份); silent flag + text check so an old-version
+     host-seat sender also does not ding the recipient */
+  const silentIdentity=!!msg.silent||
+    (!!msg.dm&&String(msg.text||"").indexOf("🃏 你的身份是：")===0);
+  if(!mine&&!silentIdentity)playChatDing();
 }
 function handleDmChat(data){
   const msg=data&&data.msg;
@@ -4066,7 +4071,7 @@ function revealIdentity(seat,quiet){
   }
   const dmMsg={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),
     who:displayName(me.seat,me.name),text:"🃏 你的身份是："+identity,
-    dm:true,toSeat:seat,toName:occ.name,fromDevice:deviceId};
+    dm:true,silent:true,toSeat:seat,toName:occ.name,fromDevice:deviceId};
   const dmOk=sendDirectSync({type:"dmChat",msg:dmMsg},seat,occ.name);
   const cardOk=sendDirectSync({type:"identityCard",targetSeat:seat,
     targetName:occ.name,identity:identity,fromSeat:me.seat,fromName:me.name},
