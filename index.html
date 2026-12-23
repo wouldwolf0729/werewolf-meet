@@ -1865,6 +1865,8 @@ function mergedSeats(){ // players only (1..mode); host seats live in mergedHost
   syncParticipantSeats();
   const out={};
   if(state)Object.keys(state.seats||{}).forEach(k=>{if(+k>=1)out[k]=Object.assign({},state.seats[k]);});
+  if(me&&me.seat>=1&&!out[me.seat])
+    out[me.seat]={name:me.name,alive:true,host:false,online:true,fromVideo:true};
   participants.forEach(p=>{
     if(p.kind!=="camera"||!p.seat||p.seat<1||p.placeholder)return;
     if(state&&p.seat>state.mode)return;
@@ -3845,6 +3847,11 @@ function recDrawTile(c,x,y,w,h,t){
     ?state.media[mediaKey(t.seat,t.name)]:null;
   const camOff=t.empty||t.videoMuted||(t.kind==="camera"&&media&&media.camOff)||!t.videoTrack;
   const v=(t.el&&t.el.querySelector)?t.el.querySelector("video"):null;
+  if(!t.empty&&t.videoTrack&&(!v||v.readyState<2||!v.videoWidth||v.paused)){
+    const now=Date.now();
+    if(!t._recFixAt||now-t._recFixAt>1500){t._recFixAt=now;
+      try{attachVideo(t,true);}catch(e){}}
+  }
   if(!dead&&!camOff&&v&&v.readyState>=2&&v.videoWidth>0){
     // cover-fit like the on-screen tile (share screen: contain)
     const contain=t.kind==="screen";
@@ -5431,10 +5438,10 @@ function replayAllMedia(){
     try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
   });
 }
-let recovering=false;
-async function recoverOnForeground(){
+let recovering=false,hiddenAt=0,lastRecoverAt=0;
+async function recoverOnForeground(forceReconnect){
   if(!me||recovering)return;
-  recovering=true;
+  recovering=true;lastRecoverAt=Date.now();
   try{
     // share track died in background -> clean up instead of frozen tile
     if(sharing&&!trackAlive(localTracks.desktop))await stopShare();
@@ -5461,12 +5468,23 @@ async function recoverOnForeground(){
     // browsers refuse it without one, so the top-right button simply
     // shows 全螢幕 again and the picture keeps playing windowed.)
     syncFullBtns();
-    renderVideo();
+    renderAll();
     replayAllMedia();
-    [400,1200].forEach(ms=>setTimeout(()=>{if(!me)return;syncFullBtns();renderVideo();replayAllMedia();},ms));
+    [400,1200,3000].forEach(ms=>setTimeout(()=>{if(!me)return;syncFullBtns();renderAll();replayAllMedia();
+      if(state&&!conferenceJoined)startJitsi(state.server);
+      else if(!isMainHost())sendHello();},ms));
+    /* Long background: the conference can look joined while the
+       connection is actually dead (black tiles / everyone 空位 on
+       return, user 2026-12-23). Force a clean rejoin of the same
+       room/seat; state (seats/timer) is kept locally and re-synced. */
+    if(forceReconnect&&state){
+      if(!isMainHost())guestGotState=false;
+      conferenceJoined=false;
+      startJitsi(state.server);
+    }
     // conference dropped while backgrounded -> reconnect same room/seat;
     // onConferenceJoined re-sends hello (guest) / re-broadcasts (host)
-    if(!conferenceJoined&&state&&currentServer===state.server){
+    else if(!conferenceJoined&&state&&currentServer===state.server){
       if(!isMainHost())guestGotState=false;
       startJitsi(state.server);
     }else{
@@ -5477,7 +5495,9 @@ async function recoverOnForeground(){
   }finally{recovering=false;}
 }
 document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden"){hiddenAt=Date.now();return;}
   if(document.visibilityState!=="visible"||!me)return;
+  const hiddenMs=hiddenAt?Date.now()-hiddenAt:0;hiddenAt=0;
   if(me.role==="host"){
     if(!peer||peer.destroyed)startHostPeer();
     else if(peer.disconnected){try{peer.reconnect();}catch(e){}}
@@ -5485,10 +5505,10 @@ document.addEventListener("visibilitychange",()=>{
     if(!hostConn||!hostConn.open)scheduleGuestReconnect();
     if(!guestGotState)startHelloRetry();
   }
-  recoverOnForeground();
+  recoverOnForeground(hiddenMs>20000);
 });
-window.addEventListener("pageshow",()=>{if(me)recoverOnForeground();});
-window.addEventListener("focus",()=>{if(me&&document.visibilityState==="visible")recoverOnForeground();});
+window.addEventListener("pageshow",e=>{if(me)recoverOnForeground(!!(e&&e.persisted));});
+window.addEventListener("focus",()=>{if(me&&document.visibilityState==="visible"&&Date.now()-lastRecoverAt>3000)recoverOnForeground(false);});
 window.addEventListener("popstate",()=>{
   if(!me)return;
   /* Back button / edge-swipe / exiting fullscreen on Android must NOT
