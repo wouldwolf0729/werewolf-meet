@@ -964,9 +964,10 @@ function isCoHostPerson(seat,name){
   const r=personRecord(seat,name);
   if(!r||r.main)return false;
   if(r.coHost)return true;
-  // legacy: a guest in the single host seat is a co-host unless the
-  // main host cancelled it (control:false)
-  return seat===0&&r.control!==false;
+  // sitting in the host seat alone grants no host permission: only the
+  // main host (main flag) or a designated co-host (coHost flag) controls,
+  // and that permission follows the person across seat changes
+  return false;
 }
 function isCoHost(){
   if(!me||me.role!=="guest")return false;
@@ -974,6 +975,7 @@ function isCoHost(){
   // seat may have just changed: find myself by name anywhere
   if(state){
     if((state.spectators||[]).some(x=>x.name===me.name&&x.coHost&&!x.main))return true;
+    if((state.hosts||[]).some(x=>x.name===me.name&&x.coHost&&!x.main))return true;
     if(Object.values(state.seats||{}).some(o=>o&&o.name===me.name&&o.coHost&&!o.main))return true;
   }
   return false;
@@ -3697,7 +3699,7 @@ function materializeSeat(seat){
   if(seat===0){
     if(!state.hosts.length){
       const h=mergedHosts()[0];
-      if(h)state.hosts.push({name:h.name,online:true,hand:!!h.hand,main:!!h.main,control:h.control,coHost:!!h.coHost});
+      if(h)state.hosts.push({name:h.name,online:true,hand:!!h.hand,main:!!h.main,alive:h.alive!==false,control:h.control,coHost:!!h.coHost});
     }
     return state.hosts[0]||null;
   }
@@ -3706,7 +3708,7 @@ function materializeSeat(seat){
 function extractPerson(seat){
   if(seat===0){
     const h=state.hosts[0];state.hosts=[];
-    return h?Object.assign({},h,{alive:true,host:!!h.main,control:h.control,coHost:!!h.coHost}):null;
+    return h?Object.assign({},h,{alive:h.alive!==false,host:!!h.main,control:h.control,coHost:!!h.coHost}):null;
   }
   const occ=state.seats[seat];delete state.seats[seat];
   return occ?Object.assign({},occ):null;
@@ -3714,7 +3716,7 @@ function extractPerson(seat){
 function placePerson(seat,person){
   if(seat===0){
     state.hosts=[{name:person.name,online:person.online!==false,hand:!!person.hand,
-      main:!!person.main,control:person.control,coHost:!!person.coHost,auxDevices:!!person.auxDevices}];
+      main:!!person.main,alive:person.alive!==false,control:person.control,coHost:!!person.coHost,auxDevices:!!person.auxDevices}];
   }else{
     state.seats[seat]={name:person.name,alive:person.alive===false?false:true,
       host:!!person.main,main:!!person.main,control:person.control,coHost:!!person.coHost,online:person.online!==false,
@@ -3807,8 +3809,8 @@ function openSeatMove(fromSeat,mode){
     ?"換座位（空位移動・有人交換）"
     :"調座位："+displayName(fromSeat,occ?occ.name:"");
   $("seatMoveSub").textContent=mode==="self"
-    ?"選空位是移動過去，選有人座位是直接跟他交換位置，不用離開房間。"
-    :"選空位是移動過去，選有人的是跟他交換座位。";
+    ?"主持位和號碼都可以選：選空位是移動過去，選有人座位是直接跟他交換位置，不用離開房間。主持權限跟著人走，坐主持位不會自動變主持人。"
+    :"主持位和號碼都可以選：選空位是移動過去，選有人的是跟他交換座位。主持權限跟著人走。";
   const grid=$("seatMoveGrid");grid.innerHTML="";
   for(let seat=0;seat<=state.mode;seat++){
     const target=seatOccupant(seat);
@@ -4179,6 +4181,7 @@ function hostOnData(conn,data,via){
   }else if(data.type==="control"){
     if(isCoHostPerson(+data.fromSeat,String(data.fromName||""))||
        (state.spectators||[]).some(x=>x.name===data.fromName&&x.coHost&&!x.main)||
+       (state.hosts||[]).some(x=>x.name===data.fromName&&x.coHost&&!x.main)||
        Object.values(state.seats||{}).some(o=>o&&o.name===data.fromName&&o.coHost&&!o.main))
       executeControl(data.action,data.payload||{});
   }else if(data.type==="mediaState"){
