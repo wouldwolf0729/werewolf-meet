@@ -557,11 +557,12 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
         </div>
         <label for="qualitySel">畫質（看別人＋自己的鏡頭）</label>
         <select id="qualitySel">
-          <option value="720">高畫質 720p（預設）</option>
+          <option value="auto">自動（最好，預設）</option>
+          <option value="720">高畫質 720p</option>
           <option value="480">流暢 480p</option>
           <option value="360">省流量 360p</option>
         </select>
-        <div class="hint">實際畫質受對方鏡頭、網路與免費伺服器影響；1080p 在 10–12 人免費伺服器容易卡頓，故最高 720p。卡頓時改選流暢或省流量。</div>
+        <div class="hint">自動會依人數和網路調整：講話的人和分享畫面保持清楚，其他小格自動降畫質保流暢，網路好再升回來。最高 720p（10–12 人用 1080p 容易卡）。</div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
         <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
@@ -1140,22 +1141,48 @@ const SERVER_CONFIG={
     lib:"https://jitsi.riot.im/libs/lib-jitsi-meet.min.js"}
 };
 let jitsiConnection=null,jitsiConference=null,localTracks={},videoGen=0;
-let conferenceJoined=false,dominantSpeakerId=null,localHand=false,sharing=false;
+let conferenceJoined=false,dominantSpeakerId=null,localHand=false,sharing=false,reconnectAttempts=0;
 let participants=new Map(); // id -> participant/tile record
 const placeholderEls=new Map(); // seat tile element cache (avoid duplicates)
 const libCache={};
-/* video quality: 720p default (highest that stays smooth with 10-12 people
-   on the free servers), 480p smooth, 360p data-saver. Stored per device. */
-let videoQuality=720;
-try{const q=+localStorage.getItem("werewolf-meet-quality");
-  if([720,480,360].includes(q))videoQuality=q;}catch(e){}
+/* video quality: AUTO by default (best for a full room). The speaker /
+   shared screen stays sharp while the other small tiles drop to a lower
+   simulcast layer, so 10-12 cameras do not saturate the connection;
+   heights rise again when the room empties or the network improves.
+   Manual 720/480/360 remain available. Capture cap stays 720p. */
+let qualityMode="auto";
+try{const q=localStorage.getItem("werewolf-meet-quality-v2");
+  if(["auto","720","480","360"].includes(q))qualityMode=q;}catch(e){}
+let videoQuality=qualityMode==="auto"?720:+qualityMode; // capture height
 let localCamOff=false; // soft mute: keep the track, just disable it (no re-ask)
+let poorQualityUntil=0; // set by connection-quality events, auto tier drops
 function videoConstraints(){
   const h=videoQuality,w=Math.round(h*16/9);
-  // landscape long capture on every device (16:9, matching desktop tiles;
-  // phone-portrait 4:3 tiles cover-crop the center): ideal only, never exact
   return {video:{width:{ideal:w},height:{ideal:h},aspectRatio:{ideal:16/9},
-    frameRate:{ideal:30,max:30},facingMode:"user"}};
+    frameRate:{ideal:24,max:30},facingMode:"user"}};
+}
+/* 0 = poor network, 1 = ok, 2 = good (unknown counts as good; the
+   bridge still adapts per-receiver and frozen tiles self-heal) */
+function networkTier(){
+  if(Date.now()<poorQualityUntil)return 0;
+  try{
+    const c=navigator.connection;
+    if(!c)return 2;
+    if(c.saveData)return 0;
+    const t=String(c.effectiveType||"");
+    if(t==="slow-2g"||t==="2g"||(c.downlink&&c.downlink<1))return 0;
+    if(t==="3g"||(c.downlink&&c.downlink<3))return 1;
+  }catch(e){}
+  return 2;
+}
+/* pure plan, unit-tested: heights for stage (share), speaker, normal
+   small tiles, and our own sending layer */
+function adaptivePlan(count,tier,mode){
+  if(mode!=="auto"){const h=+mode;return{stage:h,speaker:h,normal:h,sender:h};}
+  if(tier<=0)return{stage:480,speaker:360,normal:180,sender:360};
+  if(tier===1)return{stage:720,speaker:480,normal:count>8?180:360,sender:480};
+  return{stage:720,speaker:count<=6?720:480,
+    normal:count<=4?480:(count<=8?360:180),sender:count>8?480:720};
 }
 function sourceNameOf(p){
   try{const n=p.videoTrack&&p.videoTrack.getSourceName&&p.videoTrack.getSourceName();
@@ -1168,23 +1195,54 @@ function applyReceiverConstraints(){
   receiverTimer=setTimeout(()=>{
     const conf=jitsiConference;if(!conf||!conferenceJoined)return;
     const remote=[...participants.values()].filter(x=>!x.isLocal&&x.videoTrack);
+    const plan=adaptivePlan(remote.length,networkTier(),qualityMode);
     const selected=remote.map(sourceNameOf);
-    const stageP=remote.find(x=>x.kind==="screen")||
-      remote.find(x=>dominantSpeakerId&&x.id===dominantSpeakerId)||null;
+    const screenP=remote.find(x=>x.kind==="screen")||null;
+    const timerSeat=(state&&typeof state.speaker==="number")?state.speaker:null;
+    const speakerP=remote.find(x=>dominantSpeakerId&&x.id===dominantSpeakerId)||
+      (timerSeat!==null?remote.find(x=>x.seat===timerSeat&&x.kind!=="screen"):null)||null;
+    const stageP=screenP||speakerP;
     const onStage=stageP?[sourceNameOf(stageP)]:[];
     const constraints={};
-    onStage.forEach(n=>{constraints[n]={maxHeight:videoQuality};});
+    remote.forEach(x=>{
+      const h=x===screenP?plan.stage:(x===speakerP?plan.speaker:plan.normal);
+      constraints[sourceNameOf(x)]={maxHeight:h};
+    });
     try{
       if(conf.setReceiverConstraints)conf.setReceiverConstraints({
-        lastN:20,selectedSources:selected,onStageSources:onStage,
-        defaultConstraints:{maxHeight:videoQuality},constraints:constraints});
-      else if(conf.setReceiverVideoConstraint)conf.setReceiverVideoConstraint(videoQuality);
+        /* every fixed seat tile stays visible, but ask for exactly the
+           tiles on screen (not a blanket 20) so the bridge spends its
+           bandwidth budget on the speaker instead of spare layers */
+        lastN:Math.max(1,selected.length),selectedSources:selected,
+        onStageSources:onStage,
+        defaultConstraints:{maxHeight:plan.normal},constraints:constraints});
+      else if(conf.setReceiverVideoConstraint)conf.setReceiverVideoConstraint(plan.normal);
     }catch(e){}
     try{if(conf.setSenderVideoConstraint){
-      const r=conf.setSenderVideoConstraint(videoQuality);
+      const r=conf.setSenderVideoConstraint(plan.sender);
       if(r&&r.catch)r.catch(()=>{});}}catch(e){}
   },250);
 }
+/* frozen-tile watchdog: a remote tile whose clock stops advancing
+   (network stall / background freeze) is re-attached automatically */
+const frozenWatch=new Map();
+setInterval(()=>{
+  if(!me||!conferenceJoined||document.visibilityState!=="visible")return;
+  participants.forEach(p=>{
+    if(!p.el||!p.videoTrack||p.videoMuted||!trackAlive(p.videoTrack))return;
+    const v=p.el.querySelector("video");
+    if(!v||v.paused||v.readyState<2)return;
+    const prev=frozenWatch.get(p.id);
+    if(prev&&Math.abs(v.currentTime-prev.t)<0.01){
+      if(prev.miss>=1){attachVideo(p);frozenWatch.set(p.id,{t:v.currentTime,miss:0});}
+      else frozenWatch.set(p.id,{t:v.currentTime,miss:prev.miss+1});
+    }else frozenWatch.set(p.id,{t:v.currentTime,miss:0});
+  });
+},3000);
+/* re-plan as people join/leave or the network changes */
+setInterval(()=>{if(me&&conferenceJoined)applyReceiverConstraints();},5000);
+try{if(navigator.connection&&navigator.connection.addEventListener)
+  navigator.connection.addEventListener("change",()=>applyReceiverConstraints());}catch(e){}
 function publishMediaState(){
   if(!me||!state||isSpectator())return;
   const key=mediaKey(me.seat,me.name);
@@ -1776,7 +1834,7 @@ async function startJitsi(domain){
       const conf=conn.initJitsiConference(jitsiRoom(me.code).toLowerCase(),
         {openBridgeChannel:true,p2p:{enabled:false},
          config:{resolution:videoQuality,disableSimulcast:false,
-           videoQuality:{maxBitratesVideo:{low:200000,standard:800000,high:2500000}}}});
+           videoQuality:{maxBitratesVideo:{low:120000,standard:500000,high:1500000}}}});
       jitsiConference=conf;
       wireConference(conf,domain,gen,joinTimer);
       conf.setDisplayName(displayName(me.seat,me.name));
@@ -1792,7 +1850,16 @@ async function startJitsi(domain){
         conferenceJoined=false;
         $("videoMsgText").innerHTML="視訊連線中斷，正在重新連接…";
         $("videoMsg").classList.remove("hidden");
-        setTimeout(()=>{if(gen===videoGen)startJitsi(domain);},3000);
+        /* try an ICE restart first (keeps the conference/seats), fall
+           back to a fast rejoin with short backoff instead of 3s flat */
+        let restarted=false;
+        try{const conf=jitsiConference;
+          if(conf&&typeof conf.restartIce==="function"){conf.restartIce();restarted=true;}
+          else if(conf&&typeof conf.iceRestart==="function"){conf.iceRestart();restarted=true;}
+        }catch(e){}
+        reconnectAttempts=Math.min(reconnectAttempts+1,3);
+        const wait=restarted?4000:[1000,2000,4000][reconnectAttempts-1];
+        setTimeout(()=>{if(gen===videoGen&&!conferenceJoined)startJitsi(domain);},wait);
       }else{
         /* dropped before ever joining: fail over now, don't wait
            for the watchdog */
@@ -1808,7 +1875,7 @@ function wireConference(conf,domain,gen,joinTimer){
   const E=JitsiMeetJS.events.conference;
   conf.on(E.CONFERENCE_JOINED,()=>{
     if(gen!==videoGen)return;
-    conferenceJoined=true;clearTimeout(joinTimer);
+    conferenceJoined=true;reconnectAttempts=0;clearTimeout(joinTimer);
     $("videoMsg").classList.add("hidden");
     try{conf.setDisplayName(displayName(me.seat,me.name));}catch(e){}
     syncLocalTile();
@@ -1880,6 +1947,14 @@ function wireConference(conf,domain,gen,joinTimer){
       if(p.videoTrack===track)p.videoMuted=track.isMuted();
     });
     renderVideo();
+  });
+  ["CONNECTION_QUALITY_CHANGED","CONNECTION_QUALITY"].forEach(evName=>{
+    if(!E[evName])return;
+    try{conf.on(E[evName],(id,quality)=>{
+      const q=(typeof quality==="number")?quality:
+        (quality&&typeof quality.connectionQuality==="number"?quality.connectionQuality:null);
+      if(q!==null&&q<30){poorQualityUntil=Date.now()+20000;applyReceiverConstraints();}
+    });}catch(e){}
   });
   conf.on(E.DOMINANT_SPEAKER_CHANGED,id=>{
     dominantSpeakerId=id;
@@ -2126,20 +2201,24 @@ document.addEventListener("fullscreenchange",onFullscreenChange);
 document.addEventListener("webkitfullscreenchange",onFullscreenChange);
 syncFullBtns();
 $("leaveVideoBtn").onclick=askLeave;
-$("qualitySel").value=String(videoQuality);
+$("qualitySel").value=qualityMode;
 $("qualitySel").onchange=async e=>{
-  const q=+e.target.value;
-  if(![720,480,360].includes(q)||q===videoQuality)return;
-  videoQuality=q;
-  try{localStorage.setItem("werewolf-meet-quality",String(q));}catch(_){}
+  const mode=e.target.value;
+  if(!["auto","720","480","360"].includes(mode)||mode===qualityMode)return;
+  qualityMode=mode;
+  try{localStorage.setItem("werewolf-meet-quality-v2",mode);}catch(_){}
+  const capture=mode==="auto"?720:+mode;
+  const captureChanged=capture!==videoQuality;
+  videoQuality=capture;
   applyReceiverConstraints();
-  if(trackAlive(localTracks.video)&&!camBusy){
+  if(captureChanged&&trackAlive(localTracks.video)&&!camBusy){
     camBusy=true;
     try{await recreateTrack("video");syncLocalTile();}
     catch(_){/* keep old track if re-capture fails */}
     finally{camBusy=false;}
   }
-  toast("畫質已切換："+(q===720?"高畫質 720p":q===480?"流暢 480p":"省流量 360p"));
+  toast("畫質已切換："+(mode==="auto"?"自動（最好）":
+    mode==="720"?"高畫質 720p":mode==="480"?"流暢 480p":"省流量 360p"));
 };
 $("chatBtn").onclick=()=>{
   $("chatPanel").classList.toggle("hidden");
@@ -3099,6 +3178,8 @@ function checkServerRotation(){
 setInterval(checkServerRotation,30000);
 window.addEventListener("online",()=>{
   if(!me)return;
+  if(state&&!conferenceJoined)startJitsi(state.server);
+  applyReceiverConstraints();
   if(me.role==="host"&&peer&&peer.disconnected){try{peer.reconnect();}catch(e){}}
   if(me.role==="guest"){if(!hostConn||!hostConn.open)scheduleGuestReconnect();if(!guestGotState)startHelloRetry();}
 });
