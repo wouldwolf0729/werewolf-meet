@@ -1573,6 +1573,7 @@ const SERVER_CONFIG={
 };
 let jitsiConnection=null,jitsiConference=null,localTracks={},videoGen=0;
 let conferenceJoined=false,dominantSpeakerId=null,localHand=false,sharing=false,reconnectAttempts=0;
+let imgShareStream=null,imgShareTrack=null,imgShareTimer=null,imgShareSender=null;
 let participants=new Map(); // id -> participant/tile record
 const placeholderEls=new Map(); // seat tile element cache (avoid duplicates)
 const libCache={};
@@ -2019,7 +2020,9 @@ function attachVideo(p,force){
   if(!v._wmPlayHook){v._wmPlayHook=true;
     ["loadedmetadata","canplay","playing"].forEach(ev=>v.addEventListener(ev,()=>{
       if(v.paused){try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}}));}
-  if(p.id==="local"&&bgMode!=="none"&&bgStream){
+  if(p.id==="local"&&imgShareStream){
+    if(force||v.srcObject!==imgShareStream){if(force)try{v.srcObject=null;}catch(e){} v.srcObject=imgShareStream;}
+  }else if(p.id==="local"&&bgMode!=="none"&&bgStream){
     if(force||v.srcObject!==bgStream){if(force)try{v.srcObject=null;}catch(e){} v.srcObject=bgStream;}
   }else{
     /* already showing this exact track: attaching again resets srcObject
@@ -2598,6 +2601,9 @@ async function teardownVideo(disposeLocal){
   jitsiConference=null;jitsiConnection=null;conferenceJoined=false;dominantSpeakerId=null;
   participants.forEach(p=>{if(p.el)p.el.remove();});
   participants=new Map();
+  if(imgShareTimer){clearInterval(imgShareTimer);imgShareTimer=null;}
+  if(imgShareTrack){try{imgShareTrack.stop();}catch(e){}}
+  imgShareTrack=null;imgShareStream=null;imgShareSender=null;
   if(disposeLocal){
     stopVirtualBackground(false);
     Object.values(localTracks).forEach(t=>{try{t.dispose();}catch(e){}});
@@ -3114,34 +3120,34 @@ function bgOnResults(res){
   pc.clearRect(0,0,w,h);
   bgDrawCover(pc,res.image,w,h);
   if(res.segmentationMask&&bgMaskCtx&&bgMaskExpCtx){
-    /* Tight edge (2026-12-23, user: "要弄到完全貼到人物的邊緣"
-       / "要完全貼邊", face close-up showed pink/green colour
-       fringe). The previous low 0.13 cut + 2px dilation + 70%
-       temporal fill expanded the outline past the person, so a
-       ring of the original room (bright wall, coloured objects)
-       was kept around the face -- that ring is the colour fringe.
-       Now the cut sits at the model's own edge: alpha <=0.07 -> 0,
-       >=0.40 -> 1 (fully solid, weak face areas stay solid),
-       smoothstep between, NO dilation, temporal fill only 45%.
-       Mask work canvas raised to 640 wide so upscaling feathers
-       ~1-2px instead of ~3px. Edge hugs the person: nothing extra
-       kept outside, face/fingers (alpha >=0.4) not eaten. */
+    /* Hand/object protection + tight edge (2026-12-23, tablet
+       seat 4 orange background: hand semi-transparent/eaten).
+       The tight-edge cut at alpha>=0.40 solid was too high for
+       hands: the model gives hands/fingers/held objects only
+       ~0.15-0.35 alpha, so they stayed see-through. Lower the
+       solid point to 0.20 (hands become fully solid) while the
+       zero point stays low at 0.04, steep smoothstep between,
+       still NO dilation and no outline expansion, so the edge
+       still hugs the person and no room ring/fringe is kept.
+       The mask is drawn into the work canvas WITHOUT smoothing:
+       bilinear upscaling was diluting the peak alpha of thin
+       fingers below the cut; nearest keeps their peak, and the
+       final upscale to full size still feathers ~1-2px. */
     const mc=bgMaskCtx,mw=bgMask.width,mh=bgMask.height;
     mc.save();
     mc.globalCompositeOperation="source-over";
     mc.clearRect(0,0,mw,mh);
     try{mc.filter="none";}catch(e){}
-    mc.imageSmoothingEnabled=true;
-    try{mc.imageSmoothingQuality="high";}catch(e){}
+    mc.imageSmoothingEnabled=false;
     bgDrawCover(mc,res.segmentationMask,mw,mh,res.image);
     mc.restore();
     try{
       const id=mc.getImageData(0,0,mw,mh),px=id.data;
       for(let i=3;i<px.length;i+=4){
         const a=px[i];
-        if(a<=18)px[i]=0;
-        else if(a>=102)px[i]=255;
-        else{const t=(a-18)/84;px[i]=Math.round(255*t*t*(3-2*t));}
+        if(a<=10)px[i]=0;
+        else if(a>=51)px[i]=255;
+        else{const t=(a-10)/41;px[i]=Math.round(255*t*t*(3-2*t));}
       }
       mc.putImageData(id,0,0);
     }catch(e){/* tainted/old browser: fall through with the raw mask */}
@@ -3430,6 +3436,18 @@ async function toggleCamera(){
 $("micBtn").onclick=toggleMic;
 $("camBtn").onclick=toggleCamera;
 async function stopShare(){
+  if(imgShareTrack){ /* iPad image-share fallback: restore camera/bg track */
+    const track=imgShareTrack,sender=imgShareSender;
+    imgShareTrack=null;imgShareStream=null;imgShareSender=null;sharing=false;
+    if(imgShareTimer){clearInterval(imgShareTimer);imgShareTimer=null;}
+    if(sender&&sender.track===track){
+      const back=(bgRunning&&bgCanvasTrack)?bgCanvasTrack:
+        (localTracks.video&&localTracks.video.getTrack?localTracks.video.getTrack():null);
+      if(back){try{await sender.replaceTrack(back);}catch(e){}}
+    }
+    try{track.stop();}catch(e){}
+    syncLocalTile();updateToolbar();return;
+  }
   const t=localTracks.desktop;
   // clean the UI first and synchronously: a slow/failed removeTrack must
   // never leave a frozen share tile on screen
@@ -3448,6 +3466,61 @@ async function stopShare(){
   }
   renderVideo();
 }
+/* iPad/iPhone: every browser there (Safari and Chrome alike) is
+   WebKit and Apple does not allow web pages to capture the whole
+   screen, so getDisplayMedia simply does not exist. Fallback:
+   share one picture instead -- drawn on a canvas whose track
+   replaces the camera track on the sender (same mechanism as the
+   virtual background), so it lands in the sharer's own seat tile
+   for everyone. Stopping restores the camera. */
+function shareImageFallback(){
+  toast("平板／手機不能分享整個畫面（蘋果的限制，換瀏覽器也一樣），改選一張圖片分享；要分享整個畫面請用電腦");
+  const input=document.createElement("input");
+  input.type="file";input.accept="image/*";
+  input.onchange=async()=>{
+    const file=input.files&&input.files[0];if(!file)return;
+    shareBusy=true;
+    try{
+      const url=URL.createObjectURL(file);
+      const img=new Image();
+      await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
+      const canvas=document.createElement("canvas");
+      canvas.width=1280;canvas.height=720;
+      const ctx=canvas.getContext("2d");
+      const draw=()=>{
+        ctx.fillStyle="#000";ctx.fillRect(0,0,1280,720);
+        const s=Math.min(1280/img.naturalWidth,720/img.naturalHeight);
+        const dw=img.naturalWidth*s,dh=img.naturalHeight*s;
+        ctx.drawImage(img,(1280-dw)/2,(720-dh)/2,dw,dh);
+      };
+      draw();
+      if(!canvas.captureStream)throw new Error("no captureStream");
+      imgShareStream=canvas.captureStream(5);
+      imgShareTrack=imgShareStream.getVideoTracks()[0];
+      try{imgShareTrack.contentHint="detail";}catch(e){}
+      const pc=bgPeerConnection();
+      const raw=localTracks.video&&localTracks.video.getTrack
+        ?localTracks.video.getTrack():null;
+      const sender=pc&&pc.getSenders?pc.getSenders().find(sd=>sd.track&&
+        (sd.track===raw||sd.track===bgCanvasTrack)):null;
+      if(!sender)throw new Error("no sender");
+      imgShareSender=sender;
+      await sender.replaceTrack(imgShareTrack);
+      sharing=true;
+      /* keep frames flowing on Safari, which only sends on request */
+      imgShareTimer=setInterval(()=>{draw();
+        try{if(imgShareTrack&&imgShareTrack.requestFrame)imgShareTrack.requestFrame();}catch(e){}
+      },500);
+      syncLocalTile();
+      toast("正在分享圖片，再按一次分享畫面就停止、鏡頭回來");
+    }catch(e){
+      if(imgShareTrack){try{imgShareTrack.stop();}catch(_){}}
+      imgShareTrack=null;imgShareStream=null;imgShareSender=null;sharing=false;
+      toast("這張圖片分享不了，換一張試試");
+    }finally{shareBusy=false;updateToolbar();}
+  };
+  input.click();
+}
 $("shareBtn").onclick=async()=>{
   if(isSpectator()){toast("觀戰不能分享畫面");return;}
   if(shareBusy)return;
@@ -3457,6 +3530,8 @@ $("shareBtn").onclick=async()=>{
     return;}
   if(!window.JitsiMeetJS||!jitsiConference||!conferenceJoined){
     toast("視訊還沒連上，稍等一下再分享");return;}
+  if(!(navigator.mediaDevices&&navigator.mediaDevices.getDisplayMedia)){
+    shareImageFallback();return;}
   shareBusy=true;
   let t=null;
   try{
@@ -3486,7 +3561,10 @@ $("shareBtn").onclick=async()=>{
     if(t){try{const raw=t.getTrack&&t.getTrack();if(raw)raw.stop();}catch(_){}
       try{t.dispose();}catch(_){}}
     renderVideo();
-    toast("分享畫面取消或不支援（手機瀏覽器可能不能分享）");
+    if(e&&(e.name==="NotAllowedError"||e.name==="AbortError"))
+      toast("已取消分享畫面");
+    else
+      toast("這個裝置不能分享整個畫面，要分享請用電腦");
   }finally{shareBusy=false;updateToolbar();}
 };
 $("handBtn").onclick=()=>{
