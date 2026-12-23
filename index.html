@@ -3920,7 +3920,17 @@ function recDrawFrame(once){
       }
     });
   }
-  if(!once)recState.raf=requestAnimationFrame(recDrawFrame);
+  recState.lastDrawAt=Date.now();
+  /* Push every drawn frame into the capture track explicitly: some
+     browsers (Safari/iPad) only capture on requestFrame(). */
+  try{if(recState.canvasTrack&&recState.canvasTrack.requestFrame)
+    recState.canvasTrack.requestFrame();}catch(e){}
+  /* NOTE: never pass recDrawFrame itself to requestAnimationFrame --
+     rAF calls it with a timestamp, which used to land in `once`
+     (truthy) and kill the loop after the 2nd frame, so recordings
+     froze on a still picture (user video 2026-12-23: 2 frames in
+     6.8s while the person was moving). */
+  if(once!==true)recState.raf=requestAnimationFrame(()=>recDrawFrame(false));
 }
 /* keep the audio mix in sync with who is in the room and unmuted:
    a muted mic sends silence / is skipped, so it is never recorded */
@@ -4027,6 +4037,13 @@ async function startRecording(){
     recDrawFrame();
     recSyncAudioSources();
     recorder.start(250);
+    /* watchdog: if rAF gets throttled (panel open, busy main thread),
+       redraw whenever the last frame is stale so motion keeps
+       recording instead of freezing */
+    recState.frameTimer=setInterval(()=>{
+      if(recState&&Date.now()-(recState.lastDrawAt||0)>180)
+        recDrawFrame(true);
+    },100);
     recState.timer=setInterval(()=>{
       recSyncAudioSources();updateRecUI();
     },500);
@@ -4046,6 +4063,7 @@ function stopRecording(){
   }
   rs.stopAt=Date.now();
   clearInterval(rs.timer);
+  clearInterval(rs.frameTimer);
   cancelAnimationFrame(rs.raf);
   recNotify(false);
   /* final frame + flush, so the tail is not cut off either */
