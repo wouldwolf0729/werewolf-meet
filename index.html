@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>狼人殺視訊</title>
+<link rel="preconnect" href="https://jitsi.riot.im" crossorigin>
+<link rel="preconnect" href="https://meet.element.io" crossorigin>
+<link rel="dns-prefetch" href="https://fairmeeting.net">
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link rel="preload" as="script" href="https://jitsi.riot.im/libs/lib-jitsi-meet.min.js">
 <meta name="description" content="狼人殺專用視訊房間：1–10號／1–12號座位、發言計時、主持人控制。傳連結加房間碼就能加入，不用下載 App。">
 <style>
 :root{
@@ -193,8 +198,10 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #chatForm{display:flex;gap:8px;padding:10px;border-top:1px solid var(--line)}
 #chatForm input{flex:1;min-width:0}
 #chatForm button{flex:0 0 auto}
-#videoMsg{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;
-  align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:20px;z-index:3;background:#0b1220}
+#videoMsg{position:absolute;top:10px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:8px;color:#fff;text-align:center;
+  padding:8px 16px;z-index:4;background:rgba(11,18,32,.82);border:1px solid var(--line);
+  border-radius:999px;pointer-events:none;max-width:92%;font-size:14px;line-height:1.5}
 #nightOverlay{position:absolute;inset:0;z-index:5;background:rgba(3,6,16,.96);
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:20px}
 #nightOverlay .moon{font-size:72px}
@@ -341,10 +348,11 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   :root{--barH:88px}
   #buttonBar{gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
   #videoToolbar{gap:10px}
-  #videoToolbar button{min-width:64px;font-size:29px;padding:6px 6px;border-radius:16px}
+  #buttonBar{overflow:hidden}
+  #videoToolbar button{min-width:0;font-size:29px;padding:6px 2px;border-radius:16px}
   #videoToolbar button span{font-size:15px}
   #tabbar{gap:10px}
-  #tabbar button{min-width:88px;font-size:21px;border-radius:16px;padding:6px 4px}
+  #tabbar button{min-width:0;font-size:21px;border-radius:16px;padding:6px 2px}
 }
 /* ---------- phone portrait: video dominates ---------- */
 @media (max-width:599px), (max-width:700px) and (max-height:599px){
@@ -601,7 +609,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <form id="chatForm"><input id="chatInput" maxlength="300" placeholder="輸入訊息…" autocomplete="off"><button type="submit" class="primary">送出</button></form>
       </div>
       <div id="videoMsg">
-        <div style="font-size:40px">🎥</div>
+        <div style="font-size:18px">🎥</div>
         <div id="videoMsgText">正在連接視訊…</div>
       </div>
       <div id="nightOverlay" class="hidden">
@@ -1965,7 +1973,8 @@ function attachAudio(p){
 function layoutGrid(tiles,shareTile){
   const grid=$("videoGrid"),stage=$("videoStage");
   const keepScroll=stage.scrollTop;
-  const W=stage.clientWidth||800,H=stage.clientHeight||600;
+  const W=Math.min(stage.clientWidth||800,window.innerWidth||800,document.documentElement.clientWidth||800),
+        H=stage.clientHeight||600;
   shareTile=null; // share sits in its seat tile, never a big top row
   const normal=tiles;
   const hostTiles=normal.filter(t=>t.seat===0).slice(0,1);
@@ -2003,8 +2012,10 @@ function layoutGrid(tiles,shareTile){
     playerRows=3;
     hostRows=0;
     tileW=(W-pad-(cols-1)*gap)/cols;
-    if(!scrollLayout){
-      // desktop AND tablet: cap by stage height too, so the 3 rows fit
+    if(!scrollLayout&&!tablet){
+      // desktop: cap by stage height too, so the 3 rows fit at 16:9.
+      // tablet: width decides (never cut off left/right); row height
+      // stretches below to fill the stage instead (user 2026-12-23).
       const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
       const availH=H-pad-shareH-Math.max(0,playerRows-1)*gap;
       tileW=Math.min(tileW,(availH/playerRows)*ratioW/ratioH);
@@ -2012,10 +2023,19 @@ function layoutGrid(tiles,shareTile){
   }
   const normalRows=hostRows+playerRows;
   tileW=Math.max(56,tileW);
-  // tablet tiles keep the desktop 16:9 long-tile ratio (user 2026-12-23):
-  // never stretch row height to fill the stage, that deforms/crops faces.
-  // Leftover space stays as centered margin (alignContent:center below).
-  const rowH=tileW*ratioH/ratioW;
+  // Tablet (user 2026-12-23, photo: right column cut off + big black
+  // bars top/bottom): tiles fit the full width with nothing cut off,
+  // and rows stretch taller than 16:9 to nearly fill the stage height
+  // (cap 0.92*tileW so faces are cover-cropped, never deformed).
+  // Desktop keeps 16:9; phone portrait 4:3, landscape 16:9.
+  let rowH=tileW*ratioH/ratioW;
+  if(tablet){
+    const availH=H-pad-Math.max(0,normalRows-1)*gap;
+    rowH=Math.min(availH/Math.max(1,normalRows),tileW*(W<H?1.05:0.92));
+    if(rowH<tileW*ratioH/ratioW){ // short wide stage: shrink width, no cut
+      tileW=rowH*ratioW/ratioH;
+    }
+  }
   const rowDefs=[];
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
   for(let i=0;i<normalRows;i++)rowDefs.push(rowH+"px");
@@ -2360,7 +2380,11 @@ window.addEventListener("resize",()=>{
   resizeRenderT=setTimeout(()=>{closeTileMenu();if(me)renderVideo();},160);
 });
 window.addEventListener("orientationchange",()=>{
-  lastLayoutChangeAt=Date.now();});
+  lastLayoutChangeAt=Date.now();
+  setTimeout(()=>{if(me)renderVideo();},350);});
+if(window.visualViewport)window.visualViewport.addEventListener("resize",()=>{
+  clearTimeout(resizeRenderT);
+  resizeRenderT=setTimeout(()=>{if(me)renderVideo();},160);});
 
 function updateToolbar(){
   const mic=$("micBtn"),cam=$("camBtn");
@@ -2397,6 +2421,19 @@ function loadLib(domain){
   });
   return libCache[domain];
 }
+/* Home-page warm-up: download + init the default server library while
+   the user types nickname/code, so entering a room skips that wait.
+   No camera/mic is touched here (no permission prompt on home). */
+(function warmUpLib(){
+  const go=()=>{loadLib(SERVERS[0]).then(()=>{
+    try{if(!libCache.inited&&window.JitsiMeetJS){
+      JitsiMeetJS.init({disableAudioLevels:false,disableSimulcast:false});
+      try{JitsiMeetJS.setLogLevel(JitsiMeetJS.logLevels.ERROR);}catch(e){}
+      libCache.inited=true;}}catch(e){}
+  }).catch(()=>{});};
+  if(window.requestIdleCallback)requestIdleCallback(go,{timeout:1500});
+  else setTimeout(go,300);
+})();
 async function teardownVideo(disposeLocal){
   if(disposeLocal)stopTalkPolling();
   const conf=jitsiConference,conn=jitsiConnection;
@@ -2473,11 +2510,11 @@ async function startJitsi(domain){
   const joinTimer=setTimeout(()=>{
     if(gen===videoGen&&!conferenceJoined)videoFailed(domain,gen);
   },25000);
-  await teardownVideo(false);
+  syncLocalTile(); // seat tiles show first, connecting pill on top
+  try{await Promise.all([teardownVideo(false),loadLib(domain)]);}
+  catch(e){videoFailed(domain,gen);return;}
   if(gen!==videoGen)return;
   syncLocalTile();
-  try{await loadLib(domain);}
-  catch(e){videoFailed(domain,gen);return;}
   if(gen!==videoGen)return;
   try{
     if(!libCache.inited){
@@ -2485,9 +2522,27 @@ async function startJitsi(domain){
       try{JitsiMeetJS.setLogLevel(JitsiMeetJS.logLevels.ERROR);}catch(e){}
       libCache.inited=true;
     }
-    await createLocalMedia();
-    if(gen!==videoGen)return;
-    syncLocalTile();
+    /* Camera/mic (incl. permission prompt) runs IN PARALLEL with the
+       server connection + conference join below: we join and see/hear
+       the room first, then add our tracks when they are ready,
+       instead of waiting for the camera before even connecting. */
+    const mediaReady=createLocalMedia().then(()=>{
+      if(gen!==videoGen)return;
+      syncLocalTile();
+      const conf=jitsiConference;
+      if(conf&&conferenceJoined){
+        Object.values(localTracks).forEach(t=>{
+          try{
+            const cur=conf.getLocalTracks?conf.getLocalTracks():[];
+            if(!cur.includes(t)){const r=conf.addTrack(t);if(r&&r.catch)r.catch(()=>{});}
+          }catch(e){}});
+        if(bgMode!=="none"&&!isSpectator()&&trackAlive(localTracks.video)){
+          if(bgRunning)applyBgToSender();else startVirtualBackground();
+        }
+        try{publishMediaState();}catch(e){}
+      }
+    }).catch(()=>{});
+    void mediaReady;
     const cfg=SERVER_CONFIG[domain];
     const options={hosts:{domain:cfg.domain,muc:cfg.muc},
       serviceUrl:cfg.websocket,websocket:cfg.websocket,bosh:cfg.bosh,
@@ -2550,10 +2605,10 @@ function wireConference(conf,domain,gen,joinTimer){
     syncLocalTile();
     startTalkPolling();
     applyReceiverConstraints();
-    if(bgMode!=="none"){
+    if(bgMode!=="none"&&trackAlive(localTracks.video)){
       if(bgRunning)applyBgToSender();
       else startVirtualBackground();
-    }
+    } /* camera still loading: mediaReady starts bg when ready */
     onConferenceJoined();
   });
   conf.on(E.CONFERENCE_FAILED,()=>{clearTimeout(joinTimer);videoFailed(domain,gen);});
