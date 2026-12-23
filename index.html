@@ -528,7 +528,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 
       <div class="panel" data-panel="seats">
         <h3>🪑 座位 <span id="seatCount" style="color:var(--muted);font-size:13px"></span></h3>
-        <button type="button" id="swapSeatBtn" class="blue" style="width:100%;margin-bottom:10px;padding:12px">🔀 換座位（換到空位）</button>
+        <button type="button" id="swapSeatBtn" class="blue" style="width:100%;margin-bottom:10px;padding:12px">🔀 換座位（空位移動・有人交換）</button>
         <button type="button" id="reviveAllBtn" class="primary" style="width:100%;margin-bottom:10px;padding:12px" disabled>♻ 全部復活（淘汰畫面都拿掉）</button>
         <div id="seatGrid"></div>
         <div class="hint" id="seatHint">黃框是目前發言者。</div>
@@ -1022,7 +1022,7 @@ function updateControlUI(){
     ?"你是觀戰：不占座位、不能發言，可以看畫面和聊天。黃框是目前發言者。"
     :ctl
     ?"自己換位按上面「換座位」；調別人按該列「調座位」（空位移動、有人交換）。"+(isMainHost()?"移交主持人按該列「移交主持」。":"")+"黃框是目前發言者。"
-    :"按上面「換座位」可以換到空位；黃框是目前發言者。";
+    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；黃框是目前發言者。";
 }
 function setSync(kind,text){
   const d=$("syncDot");d.className=kind==="ok"?"":(kind==="off"?"off":"wait");
@@ -2516,7 +2516,7 @@ function startHostPeer(){
   syncTimer=setInterval(()=>{if(state&&state.timer.running)broadcast();},5000);
 }
 
-/* ---------------- seat change (自己換空位 / 主持人調座位) ----------------
+/* ---------------- seat change (自己換位/交換 / 主持人調座位) ----------------
    Host state is the authority: a move/swap rewrites seats/hosts (alive,
    hand, aux devices, media and speaker follow the person), then the new
    state + a seatChanged notice go to everyone. Each moved person's own
@@ -2549,7 +2549,7 @@ function materializeSeat(seat){
   if(seat===0){
     if(!state.hosts.length){
       const h=mergedHosts()[0];
-      if(h)state.hosts.push({name:h.name,online:true,hand:!!h.hand,main:!!h.main});
+      if(h)state.hosts.push({name:h.name,online:true,hand:!!h.hand,main:!!h.main,control:h.control});
     }
     return state.hosts[0]||null;
   }
@@ -2558,7 +2558,7 @@ function materializeSeat(seat){
 function extractPerson(seat){
   if(seat===0){
     const h=state.hosts[0];state.hosts=[];
-    return h?Object.assign({},h,{alive:true,host:!!h.main}):null;
+    return h?Object.assign({},h,{alive:true,host:!!h.main,control:h.control}):null;
   }
   const occ=state.seats[seat];delete state.seats[seat];
   return occ?Object.assign({},occ):null;
@@ -2566,10 +2566,10 @@ function extractPerson(seat){
 function placePerson(seat,person){
   if(seat===0){
     state.hosts=[{name:person.name,online:person.online!==false,hand:!!person.hand,
-      main:!!person.main,auxDevices:!!person.auxDevices}];
+      main:!!person.main,control:person.control,auxDevices:!!person.auxDevices}];
   }else{
     state.seats[seat]={name:person.name,alive:person.alive===false?false:true,
-      host:!!person.main,main:!!person.main,online:person.online!==false,
+      host:!!person.main,main:!!person.main,control:person.control,online:person.online!==false,
       hand:!!person.hand,auxDevices:!!person.auxDevices};
   }
 }
@@ -2642,8 +2642,8 @@ function requestSeatMove(from,to,mode){
       toast("已送出調座位");}
     return;
   }
-  // own seat -> empty seat only
-  if(isMainHost())executeSeatChange(me.seat,to,{allowSwap:false,requesterName:me.name});
+  // own seat -> empty seat moves, occupied seat swaps directly
+  if(isMainHost())executeSeatChange(me.seat,to,{allowSwap:true,requesterName:me.name});
   else{sendSync({type:"seatChangeRequest",fromSeat:me.seat,fromName:me.name,
       toSeat:to,deviceId:deviceId});
     toast("已送出換座位，等主持人同步");}
@@ -2656,10 +2656,10 @@ function openSeatMove(fromSeat,mode){
   seatMoveCtx={from:fromSeat,mode:mode};
   const occ=seatOccupant(fromSeat);
   $("seatMoveTitle").textContent=mode==="self"
-    ?"換座位（換到空位）"
+    ?"換座位（空位移動・有人交換）"
     :"調座位："+displayName(fromSeat,occ?occ.name:"");
   $("seatMoveSub").textContent=mode==="self"
-    ?"選一個空號碼換過去，不用離開房間。主持位有人就不能選。"
+    ?"選空位是移動過去，選有人座位是直接跟他交換位置，不用離開房間。"
     :"選空位是移動過去，選有人的是跟他交換座位。";
   const grid=$("seatMoveGrid");grid.innerHTML="";
   for(let seat=0;seat<=state.mode;seat++){
@@ -2667,9 +2667,9 @@ function openSeatMove(fromSeat,mode){
     const b=document.createElement("button");b.type="button";
     const label=seat===0?"主持位":seat+" 號";
     const sub=seat===fromSeat?"目前位置"
-      :(target?target.name+(mode==="host"?"・交換":"・有人"):"空位");
+      :(target?target.name+"・交換":"空位");
     b.innerHTML=esc(label)+"<small>"+esc(sub)+"</small>";
-    b.disabled=(seat===fromSeat)||(mode==="self"&&!!target);
+    b.disabled=(seat===fromSeat);
     if(!b.disabled)b.onclick=()=>{const ctx=seatMoveCtx;closeSeatMove();
       if(ctx)requestSeatMove(ctx.from,seat,ctx.mode);};
     grid.appendChild(b);
@@ -2968,7 +2968,7 @@ function hostOnData(conn,data,via){
     if(isNew)toast(seat+"號｜"+name+" 加入了");
   }else if(data.type==="seatChangeRequest"){
     const r=executeSeatChange(+data.fromSeat,+data.toSeat,
-      {allowSwap:false,requesterName:String(data.fromName||"")});
+      {allowSwap:true,requesterName:String(data.fromName||"")});
     if(!r.ok)sendSync({type:"seatChangeDenied",
       targetName:String(data.fromName||""),reason:r.reason});
   }else if(data.type==="control"){
