@@ -304,15 +304,15 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 #leaveConfirm .row{display:flex;gap:10px}
 #leaveConfirm .row button{flex:1;padding:13px;font-size:16px}
 /* aux-device chooser */
-#auxPrompt,#transferPrompt{position:fixed;inset:0;z-index:85;background:rgba(0,0,0,.66);
+#auxPrompt,#transferPrompt,#recSavePrompt{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.66);
   display:flex;align-items:center;justify-content:center;padding:20px}
-#auxPrompt.hidden,#transferPrompt.hidden{display:none}
-#auxPrompt .box,#transferPrompt .box{background:var(--bg2);border:1px solid var(--line);border-radius:16px;
+#auxPrompt.hidden,#transferPrompt.hidden,#recSavePrompt.hidden{display:none}
+#auxPrompt .box,#transferPrompt .box,#recSavePrompt .box{background:var(--bg2);border:1px solid var(--line);border-radius:16px;
   padding:24px 22px;max-width:360px;width:100%;text-align:center;box-shadow:0 12px 40px #000a}
-#auxPrompt .q,#transferPrompt .q{font-size:20px;font-weight:800;margin-bottom:6px}
-#auxPrompt .sub,#transferPrompt .sub{color:var(--muted);font-size:14px;line-height:1.6;margin-bottom:16px}
-#auxPrompt .col,#transferPrompt .col{display:flex;flex-direction:column;gap:10px}
-#auxPrompt .col button,#transferPrompt .col button{padding:15px;font-size:17px;font-weight:700}
+#auxPrompt .q,#transferPrompt .q,#recSavePrompt .q{font-size:20px;font-weight:800;margin-bottom:6px}
+#auxPrompt .sub,#transferPrompt .sub,#recSavePrompt .sub{color:var(--muted);font-size:14px;line-height:1.6;margin-bottom:16px}
+#auxPrompt .col,#transferPrompt .col,#recSavePrompt .col{display:flex;flex-direction:column;gap:10px}
+#auxPrompt .col button,#transferPrompt .col button,#recSavePrompt .col button{padding:15px;font-size:17px;font-weight:700}
 #toast{position:fixed;left:50%;bottom:calc(var(--barH) + 16px);transform:translateX(-50%);z-index:50;
   background:#000d;border:1px solid var(--line);color:var(--text);padding:11px 18px;
   border-radius:999px;font-size:15px;max-width:92vw;text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -691,7 +691,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
         <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，去「座位」面板拉他那列的音量到 0。設定會記住。</div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
-        <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止並下載檔案到這台裝置。錄影紅點只有自己看得到。手機錄久了檔案會很大、也比較耗電。</div>
+        <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止，手機會跳出「儲存到手機影片」存進相簿（不支援的瀏覽器才改下載）。錄影紅點只有自己看得到。影片已補上長度資訊，下面的進度條可以拖。手機錄久了檔案會很大、也比較耗電。</div>
         <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
       </div>
@@ -758,6 +758,17 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <div class="sub" id="seatMoveSub"></div>
       <div id="seatMoveGrid"></div>
       <button type="button" id="seatMoveCancelBtn">取消</button>
+    </div>
+  </div>
+  <div id="recSavePrompt" class="hidden">
+    <div class="box">
+      <div class="q">🎬 錄影好了</div>
+      <div class="sub" id="recSaveSub">按下面按鈕，把影片存到手機的影片／相簿裡。</div>
+      <div class="col">
+        <button type="button" id="recSaveBtn" class="primary">📱 儲存到手機影片</button>
+        <button type="button" id="recDownloadBtn">⬇️ 下載檔案（備援）</button>
+        <button type="button" id="recSaveCloseBtn" class="ghost">關閉（不儲存）</button>
+      </div>
     </div>
   </div>
   <div id="tileMenu" class="hidden"></div>
@@ -3460,7 +3471,7 @@ async function startRecording(){
     },500);
     updateRecUI();
     recNotify(true);
-    toast("🔴 錄影開始：錄房間畫面＋所有人開麥的聲音，再按一次停止並下載");
+    toast("🔴 錄影開始：錄房間畫面＋所有人開麥的聲音，再按一次停止儲存");
   }catch(e){
     recState=null;updateRecUI();
     toast("錄影開不起來（瀏覽器不支援或效能不足），請換 Chrome 再試");
@@ -3477,7 +3488,178 @@ function stopRecording(){
     else finishRecording();
   }catch(e){finishRecording();}
 }
-function finishRecording(){
+/* --- seek-bar fix: MediaRecorder webm has no Duration element and
+   fragmented mp4 has zero mvhd/tkhd/mdhd durations, so players show
+   no total time and the progress bar cannot be dragged. Patch the
+   real recorded duration into the file before saving. --- */
+function recPatchWebm(buf,durationMs){
+  const b=new Uint8Array(buf);
+  const vintLen=byte=>{let n=1;while(n<=8&&!(byte&(0x80>>(n-1))))n++;return n;};
+  const readId=pos=>{const len=vintLen(b[pos]);let v=0;
+    for(let i=0;i<len;i++)v=v*256+b[pos+i];return{len:len,val:v};};
+  const readSize=pos=>{const len=vintLen(b[pos]);let v=b[pos]&(0xff>>len);
+    for(let i=1;i<len;i++)v=v*256+b[pos+i];
+    const unknown=v===Math.pow(2,7*len)-1;
+    return{len:len,val:unknown?-1:v};};
+  const writeSize=(arr,pos,len,val)=>{
+    for(let i=len-1;i>=0;i--){arr[pos+i]=val&0xff;val=Math.floor(val/256);}
+    arr[pos]|=(0x80>>(len-1));};
+  // walk top level to Segment, then its children to Info (stop at Cluster)
+  let pos=0,seg=null,info=null;
+  while(pos+8<=b.length){
+    const id=readId(pos),sz=readSize(pos+id.len);
+    const content=pos+id.len+sz.len;
+    if(id.val===0x18538067){seg={sizePos:pos+id.len,sizeLen:sz.len,
+      sizeVal:sz.val,content:content};break;}
+    if(sz.val<0)break;pos=content+sz.val;
+  }
+  if(!seg)return null;
+  pos=seg.content;
+  while(pos+8<=b.length){
+    const id=readId(pos),sz=readSize(pos+id.len);
+    const content=pos+id.len+sz.len;
+    if(id.val===0x1f43b675)break; // Cluster: header area ended
+    if(id.val===0x1549a966){info={sizePos:pos+id.len,sizeLen:sz.len,
+      sizeVal:sz.val,content:content,end:sz.val<0?-1:content+sz.val};break;}
+    if(sz.val<0)break;pos=content+sz.val;
+  }
+  if(!info||info.end<0)return null;
+  let scale=1000000,durEl=null;
+  pos=info.content;
+  while(pos<info.end){
+    const id=readId(pos),sz=readSize(pos+id.len);
+    const content=pos+id.len+sz.len;
+    if(sz.val<0||content+sz.val>info.end)break;
+    if(id.val===0x2ad7b1){scale=0;
+      for(let i=0;i<sz.val;i++)scale=scale*256+b[content+i];}
+    if(id.val===0x4489)durEl={content:content,size:sz.val};
+    pos=content+sz.val;
+  }
+  if(!scale)scale=1000000;
+  const units=durationMs*1000000/scale;
+  if(durEl&&(durEl.size===8||durEl.size===4)){
+    const out=new Uint8Array(b);const dv=new DataView(out.buffer);
+    if(durEl.size===8)dv.setFloat64(durEl.content,units);
+    else dv.setFloat32(durEl.content,units);
+    return out.buffer;
+  }
+  // insert Duration (0x4489, size 8, float64) at end of Info
+  const ins=new Uint8Array(11);ins[0]=0x44;ins[1]=0x89;ins[2]=0x88;
+  new DataView(ins.buffer).setFloat64(3,units);
+  if(info.sizeVal+11>=Math.pow(2,7*info.sizeLen)-1)return null;
+  const out=new Uint8Array(b.length+11);
+  out.set(b.subarray(0,info.end),0);
+  out.set(ins,info.end);
+  out.set(b.subarray(info.end),info.end+11);
+  writeSize(out,info.sizePos,info.sizeLen,info.sizeVal+11);
+  if(seg.sizeVal>=0&&seg.sizeVal+11<Math.pow(2,7*seg.sizeLen)-1)
+    writeSize(out,seg.sizePos,seg.sizeLen,seg.sizeVal+11);
+  return out.buffer;
+}
+function recPatchMp4(buf,durationMs){
+  const b=new Uint8Array(buf);const dv=new DataView(buf);
+  const typeAt=pos=>String.fromCharCode(b[pos],b[pos+1],b[pos+2],b[pos+3]);
+  const walk=(start,end,depth)=>{
+    let pos=start;
+    while(pos+8<=end){
+      let size=dv.getUint32(pos);const type=typeAt(pos+4);
+      let head=8;
+      if(size===1){size=Number(dv.getBigUint64(pos+8));head=16;}
+      else if(size===0)size=end-pos;
+      if(size<8||pos+size>end+8)break;
+      const c=pos+head;
+      if(type==="mvhd"||type==="tkhd"||type==="mdhd"){
+        const ver=b[c];
+        if(type==="mdhd"){
+          const tsPos=c+(ver===1?20:12),durPos=tsPos+4;
+          const ts=dv.getUint32(tsPos);
+          if(ts){const units=Math.round(durationMs*ts/1000);
+            if(ver===1)dv.setBigUint64(durPos,BigInt(units));
+            else dv.setUint32(durPos,units);}
+        }else{
+          // mvhd/tkhd: timescale only in mvhd; tkhd uses movie timescale,
+          // patched via mvhd value stored on the function object
+          const tsPos=c+(ver===1?20:12),durPos=tsPos+4;
+          if(type==="mvhd"){
+            const ts=dv.getUint32(tsPos);recPatchMp4._ts=ts;
+            if(ts){const units=Math.round(durationMs*ts/1000);
+              recPatchMp4._units=units;
+              if(ver===1)dv.setBigUint64(durPos,BigInt(units));
+              else dv.setUint32(durPos,units);}
+          }else if(recPatchMp4._units){
+            if(ver===1)dv.setBigUint64(durPos,BigInt(recPatchMp4._units));
+            else dv.setUint32(durPos,recPatchMp4._units);
+          }
+        }
+      }
+      if(depth<4&&(type==="moov"||type==="trak"||type==="mdia"))
+        walk(c,Math.min(end,pos+size),depth+1);
+      pos+=size;
+    }
+  };
+  walk(0,b.length,0);
+  return buf;
+}
+async function recFixDuration(blob,ext,durationMs){
+  try{
+    const buf=await blob.arrayBuffer();
+    const patched=ext==="webm"?recPatchWebm(buf,durationMs)
+                               :recPatchMp4(buf,durationMs);
+    if(patched)return new Blob([patched],{type:blob.type});
+  }catch(e){}
+  return blob;
+}
+/* --- save: phone -> system share sheet (save to Photos/Gallery),
+   download only as fallback --- */
+let recPendingFile=null,recPendingUrl=null;
+function recDownloadPending(){
+  if(!recPendingFile)return;
+  if(!recPendingUrl)recPendingUrl=URL.createObjectURL(recPendingFile);
+  const a=document.createElement("a");
+  a.href=recPendingUrl;a.download=recPendingFile.name;
+  document.body.appendChild(a);a.click();a.remove();
+}
+function recCloseSavePrompt(){
+  $("recSavePrompt").classList.add("hidden");
+  if(recPendingUrl){URL.revokeObjectURL(recPendingUrl);recPendingUrl=null;}
+  recPendingFile=null;
+}
+function recShowSavePrompt(file,durationMs){
+  recPendingFile=file;recPendingUrl=null;
+  const mb=(file.size/1048576).toFixed(1);
+  const canShare=!!(navigator.canShare&&navigator.share&&
+    (()=>{try{return navigator.canShare({files:[file]});}catch(e){return false;}})());
+  $("recSaveSub").textContent="錄了 "+recFmt(durationMs/1000)+"、約 "+mb+
+    " MB。"+(canShare
+      ?"按「儲存到手機影片」，在跳出的選單選存到相簿／影片。"
+      :"這個瀏覽器不能直接存到相簿，按下面按鈕會改用下載，檔案在「下載」資料夾。");
+  $("recSaveBtn").textContent=canShare?"📱 儲存到手機影片":"⬇️ 下載影片";
+  $("recSavePrompt").classList.remove("hidden");
+}
+$("recSaveBtn").onclick=async()=>{
+  if(!recPendingFile)return;
+  const file=recPendingFile;
+  if(navigator.canShare&&navigator.share){
+    try{
+      if(navigator.canShare({files:[file]})){
+        await navigator.share({files:[file],title:file.name});
+        toast("已開啟儲存選單，選存到相簿／影片就好");
+        recCloseSavePrompt();return;
+      }
+    }catch(e){
+      if(e&&e.name==="AbortError")return; // user cancelled: keep prompt
+    }
+  }
+  recDownloadPending();
+  toast("這個瀏覽器不能直接存相簿，已改用下載，檔案在「下載」資料夾");
+  recCloseSavePrompt();
+};
+$("recDownloadBtn").onclick=()=>{
+  recDownloadPending();toast("檔案下載中，在「下載」資料夾");
+  recCloseSavePrompt();
+};
+$("recSaveCloseBtn").onclick=()=>recCloseSavePrompt();
+async function finishRecording(){
   if(!recState)return;
   const rs=recState;recState=null;
   clearInterval(rs.timer);cancelAnimationFrame(rs.raf);
@@ -3485,21 +3667,20 @@ function finishRecording(){
   try{rs.stream.getTracks().forEach(t=>t.stop());}catch(e){}
   try{rs.audioCtx.close();}catch(e){}
   updateRecUI();
+  const durationMs=Math.max(0,Date.now()-rs.startAt);
   const type=rs.ext==="mp4"?"video/mp4":"video/webm";
-  const blob=new Blob(rs.chunks,{type:type});
+  let blob=new Blob(rs.chunks,{type:type});
   if(!blob.size){toast("錄影沒有錄到內容");return;}
+  blob=await recFixDuration(blob,rs.ext,durationMs);
   const d=new Date();
   const pad2=n=>String(n).padStart(2,"0");
   const name="狼人殺視訊_"+(me?me.code:"房間")+"_"+d.getFullYear()+
     pad2(d.getMonth()+1)+pad2(d.getDate())+"_"+pad2(d.getHours())+
     pad2(d.getMinutes())+pad2(d.getSeconds())+"."+rs.ext;
-  const url=URL.createObjectURL(blob);
-  const a=document.createElement("a");
-  a.href=url;a.download=name;
-  document.body.appendChild(a);a.click();a.remove();
-  setTimeout(()=>URL.revokeObjectURL(url),60000);
-  const mb=(blob.size/1048576).toFixed(1);
-  toast("錄影已停止，檔案下載中："+name+"（約 "+mb+" MB）");
+  let file;
+  try{file=new File([blob],name,{type:type});}
+  catch(e){file=blob;file.name=name;}
+  recShowSavePrompt(file,durationMs);
 }
 $("recBtn").onclick=()=>{if(recState)stopRecording();else startRecording();};
 window.addEventListener("beforeunload",()=>{if(recState)recNotify(false);});
