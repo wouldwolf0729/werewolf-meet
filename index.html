@@ -642,6 +642,17 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           <option value="360">省流量 360p</option>
         </select>
         <div class="hint">自動會依人數和網路調整：講話的人和分享畫面保持清楚，其他小格自動降畫質保流暢，網路好再升回來。最高 720p（10–12 人用 1080p 容易卡）。</div>
+        <label for="bgSel">🖼️ 我的視訊背景（預設背景）</label>
+        <select id="bgSel">
+          <option value="none">無（原背景，預設）</option>
+          <option value="blur">背景模糊</option>
+          <option value="moon">狼人殺月夜</option>
+          <option value="forest">森林</option>
+          <option value="castle">城堡</option>
+          <option value="blue">深藍純色</option>
+          <option value="warm">暖色純色</option>
+        </select>
+        <div class="hint">選了之後其他人看到的就是換好背景的畫面。換背景會多用一點手機效能，覺得卡就選「無」關掉。觀戰和副裝置（只用麥克風）沒有鏡頭，不能換背景。</div>
         <label for="orientSel">📱 手機版畫面方向</label>
         <select id="orientSel">
           <option value="auto">自動（跟著手機轉，預設）</option>
@@ -1423,6 +1434,14 @@ try{const q=localStorage.getItem("werewolf-meet-quality-v2");
   if(["auto","720","480","360"].includes(q))qualityMode=q;}catch(e){}
 let videoQuality=qualityMode==="auto"?720:+qualityMode; // capture height
 let localCamOff=false; // soft mute: keep the track, just disable it (no re-ask)
+/* virtual background presets: default none (no extra phone load);
+   the choice is remembered and re-applied when joining a room */
+let bgMode="none";
+try{const b=localStorage.getItem("werewolf-meet-bg");
+  if(["none","blur","moon","forest","castle","blue","warm"].includes(b))bgMode=b;}catch(e){}
+let bgSeg=null,bgCanvas=null,bgCtx=null,bgPerson=null,bgPersonCtx=null;
+let bgSourceVideo=null,bgStream=null,bgCanvasTrack=null,bgSender=null;
+let bgRunning=false,bgFrameBusy=false,bgGen=0,bgLibPromise=null;
 let poorQualityUntil=0; // set by connection-quality events, auto tier drops
 function videoConstraints(){
   const h=videoQuality,w=Math.round(h*16/9);
@@ -1725,7 +1744,11 @@ function attachVideo(p){
   if(!v){v=document.createElement("video");v.autoplay=true;v.playsInline=true;
     v.setAttribute("playsinline","");p.el.insertBefore(v,p.el.firstChild);}
   if(p.isLocal)v.muted=true;
-  try{p.videoTrack.attach(v);}catch(e){}
+  if(p.id==="local"&&bgMode!=="none"&&bgStream){
+    if(v.srcObject!==bgStream)v.srcObject=bgStream;
+  }else{
+    try{p.videoTrack.attach(v);}catch(e){}
+  }
   try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
 }
 /* ---- listening volume: master + per-person, 0 = silent for me only.
@@ -2136,6 +2159,7 @@ async function teardownVideo(disposeLocal){
   participants.forEach(p=>{if(p.el)p.el.remove();});
   participants=new Map();
   if(disposeLocal){
+    stopVirtualBackground(false);
     Object.values(localTracks).forEach(t=>{try{t.dispose();}catch(e){}});
     localTracks={};sharing=false;
   }else{
@@ -2279,6 +2303,10 @@ function wireConference(conf,domain,gen,joinTimer){
     syncLocalTile();
     startTalkPolling();
     applyReceiverConstraints();
+    if(bgMode!=="none"){
+      if(bgRunning)applyBgToSender();
+      else startVirtualBackground();
+    }
     onConferenceJoined();
   });
   conf.on(E.CONFERENCE_FAILED,()=>{clearTimeout(joinTimer);videoFailed(domain,gen);});
@@ -2428,6 +2456,274 @@ function muteEveryone(){
   else if(isCoHost()){controlAction("muteAll");muteSelf();}
 }
 
+
+/* ---------------- virtual background presets ----------------
+   Browser-side person segmentation (MediaPipe Selfie Segmentation
+   from CDN, loaded only when a background is picked) composites the
+   player over a preset scene on a canvas; the canvas track replaces
+   the camera track on the peer-connection sender, so everyone else
+   receives the composited picture. The original camera track stays
+   alive as the segmentation source and is restored when the
+   background is turned off. Default is none: zero extra load. */
+function bgCanvasSize(){
+  let h=Math.min(videoQuality||720,720);
+  if(Math.min(innerWidth,innerHeight)<600)h=Math.min(h,480); // phones
+  return {w:Math.round(h*16/9),h:h};
+}
+function bgResizeCanvas(){
+  if(!bgCanvas)return;
+  const sz=bgCanvasSize();
+  if(bgCanvas.width!==sz.w||bgCanvas.height!==sz.h){
+    bgCanvas.width=sz.w;bgCanvas.height=sz.h;
+    bgPerson.width=sz.w;bgPerson.height=sz.h;
+  }
+}
+function bgDrawCover(ctx,img,w,h){
+  const iw=img.videoWidth||img.width||w,ih=img.videoHeight||img.height||h;
+  if(!iw||!ih)return;
+  const scale=Math.max(w/iw,h/ih),dw=iw*scale,dh=ih*scale;
+  ctx.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
+}
+function bgTrees(ctx,w,h,baseY,color,count,treeH,seed){
+  ctx.fillStyle=color;
+  let x=-20;
+  for(let i=0;i<count;i++){
+    const r=Math.abs(Math.sin(seed+i*37.7));
+    const tw=w/count*(0.9+r*0.7),th=treeH*(0.7+r*0.6);
+    ctx.beginPath();
+    ctx.moveTo(x,baseY);ctx.lineTo(x+tw/2,baseY-th);ctx.lineTo(x+tw,baseY);
+    ctx.closePath();ctx.fill();
+    x+=w/count;
+  }
+}
+function bgDrawPreset(ctx,w,h,mode,img){
+  if(mode==="blur"){
+    ctx.save();
+    try{ctx.filter="blur(18px) brightness(0.92)";}catch(e){}
+    /* draw oversized so the blur does not show transparent edges */
+    const iw=img.videoWidth||img.width||w,ih=img.videoHeight||img.height||h;
+    const scale=Math.max(w/iw,h/ih)*1.15,dw=iw*scale,dh=ih*scale;
+    ctx.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
+    ctx.restore();
+    return;
+  }
+  let g=ctx.createLinearGradient(0,0,0,h);
+  if(mode==="moon"){g.addColorStop(0,"#0b1026");g.addColorStop(0.6,"#1b2a52");g.addColorStop(1,"#0a0f1e");}
+  else if(mode==="forest"){g.addColorStop(0,"#0d2b26");g.addColorStop(0.55,"#14532d");g.addColorStop(1,"#052e16");}
+  else if(mode==="castle"){g.addColorStop(0,"#2b1055");g.addColorStop(0.55,"#7597de");g.addColorStop(1,"#1e1b4b");}
+  else if(mode==="warm"){g.addColorStop(0,"#7c2d12");g.addColorStop(1,"#431407");}
+  else{g.addColorStop(0,"#1e3a8a");g.addColorStop(1,"#0f172a");}
+  ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  if(mode==="moon"||mode==="castle"){
+    ctx.fillStyle="rgba(255,255,255,0.85)";
+    for(let i=0;i<90;i++){
+      const sx=Math.abs(Math.sin(i*91.3))*w,sy=Math.abs(Math.cos(i*57.1))*h*0.55;
+      ctx.globalAlpha=0.25+Math.abs(Math.sin(i*13.7))*0.65;
+      ctx.fillRect(sx,sy,2,2);
+    }
+    ctx.globalAlpha=1;
+    const mx=w*0.78,my=h*0.24,mr=h*0.13;
+    const mg=ctx.createRadialGradient(mx,my,mr*0.4,mx,my,mr*2.4);
+    mg.addColorStop(0,"rgba(254,249,195,0.9)");mg.addColorStop(1,"rgba(254,249,195,0)");
+    ctx.fillStyle=mg;ctx.beginPath();ctx.arc(mx,my,mr*2.4,0,7);ctx.fill();
+    ctx.fillStyle="#fef9c3";ctx.beginPath();ctx.arc(mx,my,mr,0,7);ctx.fill();
+    ctx.fillStyle="rgba(202,190,140,0.5)";
+    ctx.beginPath();ctx.arc(mx-mr*0.3,my-mr*0.15,mr*0.18,0,7);ctx.fill();
+    ctx.beginPath();ctx.arc(mx+mr*0.25,my+mr*0.3,mr*0.13,0,7);ctx.fill();
+  }
+  if(mode==="moon"){
+    ctx.fillStyle="#111c38";
+    ctx.beginPath();ctx.moveTo(0,h*0.78);
+    ctx.quadraticCurveTo(w*0.3,h*0.58,w*0.55,h*0.76);
+    ctx.quadraticCurveTo(w*0.8,h*0.9,w,h*0.74);
+    ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();ctx.fill();
+    bgTrees(ctx,w,h,h,"#060b18",16,h*0.34,3);
+    /* wolf silhouette on the hill */
+    ctx.fillStyle="#020617";
+    const wx=w*0.16,wy=h*0.72,s=h/720;
+    ctx.beginPath();
+    ctx.ellipse(wx,wy,52*s,20*s,-0.12,0,7);ctx.fill();
+    ctx.beginPath();ctx.ellipse(wx+52*s,wy-26*s,17*s,13*s,-0.5,0,7);ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(wx+40*s,wy-40*s);ctx.lineTo(wx+48*s,wy-58*s);ctx.lineTo(wx+56*s,wy-40*s);
+    ctx.closePath();ctx.fill();
+    ctx.fillRect(wx-38*s,wy+8*s,9*s,34*s);ctx.fillRect(wx+26*s,wy+8*s,9*s,34*s);
+    ctx.beginPath();
+    ctx.moveTo(wx-50*s,wy-8*s);ctx.quadraticCurveTo(wx-86*s,wy+2*s,wx-78*s,wy+30*s);
+    ctx.lineTo(wx-58*s,wy+8*s);ctx.closePath();ctx.fill();
+  }else if(mode==="forest"){
+    ctx.save();ctx.globalAlpha=0.14;ctx.fillStyle="#fef08a";
+    for(let i=0;i<4;i++){
+      ctx.beginPath();
+      ctx.moveTo(w*(0.15+i*0.22),0);ctx.lineTo(w*(0.3+i*0.22),0);
+      ctx.lineTo(w*(0.18+i*0.22),h);ctx.lineTo(w*(0.02+i*0.22),h);
+      ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+    bgTrees(ctx,w,h,h*0.92,"#166534",12,h*0.62,7);
+    bgTrees(ctx,w,h,h,"#052e16",9,h*0.8,11);
+  }else if(mode==="castle"){
+    ctx.fillStyle="#171233";
+    ctx.beginPath();ctx.moveTo(0,h*0.86);
+    ctx.quadraticCurveTo(w*0.5,h*0.7,w,h*0.88);
+    ctx.lineTo(w,h);ctx.lineTo(0,h);ctx.closePath();ctx.fill();
+    const cx=w*0.5,base=h*0.84,u=h/720;
+    ctx.fillStyle="#241b4d";
+    ctx.fillRect(cx-150*u,base-190*u,300*u,190*u);          // keep
+    ctx.fillRect(cx-215*u,base-300*u,74*u,300*u);           // left tower
+    ctx.fillRect(cx+141*u,base-300*u,74*u,300*u);           // right tower
+    ctx.fillRect(cx-42*u,base-360*u,84*u,360*u);            // centre tower
+    ctx.fillStyle="#120c2e";
+    [[cx-215*u,base-300*u,74*u],[cx+141*u,base-300*u,74*u],[cx-42*u,base-360*u,84*u]]
+      .forEach(t=>{
+        ctx.beginPath();
+        ctx.moveTo(t[0]-8*u,t[1]);ctx.lineTo(t[0]+t[2]/2,t[1]-78*u);
+        ctx.lineTo(t[0]+t[2]+8*u,t[1]);ctx.closePath();ctx.fill();
+      });
+    for(let i=0;i<7;i++)ctx.fillRect(cx-150*u+i*45*u,base-214*u,24*u,26*u);
+    ctx.fillStyle="#fbbf24";
+    [[-178,-240],[-178,-150],[160,-240],[160,-150],[-12,-300],[-90,-120],[70,-120],[-12,-200]]
+      .forEach(pt=>ctx.fillRect(cx+pt[0]*u,base+pt[1]*u,16*u,24*u));
+    ctx.fillStyle="#0b0721";
+    ctx.beginPath();ctx.arc(cx,base,34*u,Math.PI,0);ctx.fill();
+    ctx.fillRect(cx-34*u,base-2*u,68*u,4*u);
+  }
+  /* soft vignette so the player stands out from the scene */
+  const vg=ctx.createRadialGradient(w/2,h/2,h*0.35,w/2,h/2,w*0.72);
+  vg.addColorStop(0,"rgba(0,0,0,0)");vg.addColorStop(1,"rgba(0,0,0,0.38)");
+  ctx.fillStyle=vg;ctx.fillRect(0,0,w,h);
+}
+function bgOnResults(res){
+  if(!bgRunning||!res||!res.image)return;
+  const w=bgCanvas.width,h=bgCanvas.height;
+  bgDrawPreset(bgCtx,w,h,bgMode,res.image);
+  const pc=bgPersonCtx;
+  pc.save();
+  pc.globalCompositeOperation="source-over";
+  pc.clearRect(0,0,w,h);
+  bgDrawCover(pc,res.image,w,h);
+  pc.globalCompositeOperation="destination-in";
+  try{pc.filter="blur(2px)";}catch(e){}
+  if(res.segmentationMask)bgDrawCover(pc,res.segmentationMask,w,h);
+  pc.restore();
+  bgCtx.drawImage(bgPerson,0,0);
+}
+function bgLoadLib(){
+  if(window.SelfieSegmentation)return Promise.resolve();
+  if(bgLibPromise)return bgLibPromise;
+  bgLibPromise=new Promise((resolve,reject)=>{
+    const s=document.createElement("script");
+    s.src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js";
+    const to=setTimeout(()=>reject(new Error("bg lib timeout")),20000);
+    s.onload=()=>{clearTimeout(to);
+      if(window.SelfieSegmentation)resolve();else reject(new Error("bg lib missing"));};
+    s.onerror=()=>{clearTimeout(to);bgLibPromise=null;reject(new Error("bg lib fail"));};
+    document.head.appendChild(s);
+  });
+  return bgLibPromise;
+}
+function bgPeerConnection(){
+  try{
+    const conf=jitsiConference;if(!conf)return null;
+    const sess=conf.jvbJingleSession;
+    return (sess&&sess.peerconnection&&sess.peerconnection.peerconnection)||null;
+  }catch(e){return null;}
+}
+async function applyBgToSender(){
+  if(!bgCanvasTrack)return false;
+  const pc=bgPeerConnection();if(!pc||!pc.getSenders)return false;
+  const raw=localTracks.video&&localTracks.video.getTrack
+    ?localTracks.video.getTrack():null;
+  const sender=pc.getSenders().find(sd=>sd.track&&
+    (sd.track===bgCanvasTrack||sd.track===raw));
+  if(!sender)return false;
+  bgSender=sender;
+  if(sender.track!==bgCanvasTrack){
+    try{await sender.replaceTrack(bgCanvasTrack);}catch(e){return false;}
+  }
+  return true;
+}
+function stopVirtualBackground(restore){
+  bgGen++;bgRunning=false;bgFrameBusy=false;
+  const canvasTrack=bgCanvasTrack;
+  if(restore&&bgSender&&canvasTrack&&bgSender.track===canvasTrack){
+    const raw=localTracks.video&&localTracks.video.getTrack
+      ?localTracks.video.getTrack():null;
+    if(raw){try{const pr=bgSender.replaceTrack(raw);
+      if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
+  }
+  bgSender=null;bgCanvasTrack=null;bgStream=null;
+  if(canvasTrack){try{canvasTrack.stop();}catch(e){}}
+  if(bgSourceVideo){try{bgSourceVideo.pause();bgSourceVideo.srcObject=null;}catch(e){}}
+  if(me&&localTracks.video)syncLocalTile();
+}
+async function startVirtualBackground(){
+  if(bgMode==="none"||bgRunning)return;
+  if(isSpectator()||auxMode==="mic"||!trackAlive(localTracks.video)){
+    toast("觀戰／副裝置（只用麥克風）沒有鏡頭，不能換背景");
+    bgMode="none";
+    try{localStorage.setItem("werewolf-meet-bg","none");}catch(e){}
+    const sel=$("bgSel");if(sel)sel.value="none";
+    return;
+  }
+  const gen=++bgGen;
+  toast("正在載入背景…");
+  try{
+    await bgLoadLib();
+    if(gen!==bgGen||bgMode==="none")return;
+    if(!bgCanvas){
+      bgCanvas=document.createElement("canvas");bgCtx=bgCanvas.getContext("2d");
+      bgPerson=document.createElement("canvas");bgPersonCtx=bgPerson.getContext("2d");
+      bgSourceVideo=document.createElement("video");
+      bgSourceVideo.muted=true;bgSourceVideo.playsInline=true;
+      bgSourceVideo.setAttribute("playsinline","");
+    }
+    bgResizeCanvas();
+    if(bgMode==="blur"){bgCtx.fillStyle="#111827";
+      bgCtx.fillRect(0,0,bgCanvas.width,bgCanvas.height);}
+    else bgDrawPreset(bgCtx,bgCanvas.width,bgCanvas.height,bgMode,bgCanvas);
+    const raw=localTracks.video.getTrack();
+    bgSourceVideo.srcObject=new MediaStream([raw]);
+    const pr=bgSourceVideo.play();if(pr&&pr.catch)pr.catch(()=>{});
+    if(!bgSeg){
+      bgSeg=new SelfieSegmentation({locateFile:f=>
+        "https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/"+f});
+      bgSeg.setOptions({modelSelection:1});
+      bgSeg.onResults(bgOnResults);
+    }
+    bgStream=bgCanvas.captureStream(24);
+    bgCanvasTrack=bgStream.getVideoTracks()[0];
+    try{bgCanvasTrack.contentHint="motion";}catch(e){}
+    bgRunning=true;
+    syncLocalTile();
+    const applied=await applyBgToSender();
+    if(!applied){ /* sender appears once the conference finishes joining */
+      [600,1600,3200].forEach(ms=>setTimeout(()=>{
+        if(bgRunning&&gen===bgGen)applyBgToSender();},ms));
+    }
+    let last=0;
+    const loop=async ts=>{
+      if(!bgRunning||gen!==bgGen)return;
+      requestAnimationFrame(loop);
+      if(ts-last<42||bgFrameBusy)return; /* about 24fps, skip if busy */
+      if(document.visibilityState!=="visible")return;
+      if(!bgSourceVideo||bgSourceVideo.readyState<2)return;
+      last=ts;bgFrameBusy=true;
+      try{await bgSeg.send({image:bgSourceVideo});}catch(e){}
+      bgFrameBusy=false;
+    };
+    requestAnimationFrame(loop);
+    toast("背景已換好，其他人看到的也是這個背景");
+  }catch(e){
+    console.error(e);
+    stopVirtualBackground(true);
+    bgMode="none";
+    try{localStorage.setItem("werewolf-meet-bg","none");}catch(_){}
+    const sel=$("bgSel");if(sel)sel.value="none";
+    toast("這個裝置或瀏覽器載入不了換背景，已維持原背景");
+  }
+}
+
 /* ---------------- video toolbar ---------------- */
 function trackAlive(t){
   if(!t)return false;
@@ -2456,6 +2752,14 @@ async function recreateTrack(kind){
   }
   localTracks[kind]=nt;
   if(old&&old!==nt){try{old.dispose();}catch(e){}}
+  if(kind==="video"&&bgMode!=="none"&&bgRunning){
+    bgResizeCanvas();
+    if(bgSourceVideo){
+      try{bgSourceVideo.srcObject=new MediaStream([nt.getTrack()]);
+        const pr=bgSourceVideo.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
+    }
+    await applyBgToSender();
+  }
   return nt;
 }
 async function toggleMic(){
@@ -2631,6 +2935,22 @@ $("qualitySel").onchange=async e=>{
   }
   toast("畫質已切換："+(mode==="auto"?"自動（最好）":
     mode==="720"?"高畫質 720p":mode==="480"?"流暢 480p":"省流量 360p"));
+};
+$("bgSel").value=bgMode;
+$("bgSel").onchange=async e=>{
+  const mode=e.target.value;
+  if(!["none","blur","moon","forest","castle","blue","warm"].includes(mode))return;
+  bgMode=mode;
+  try{localStorage.setItem("werewolf-meet-bg",mode);}catch(_){}
+  if(mode==="none"){
+    stopVirtualBackground(true);
+    toast("已關閉換背景，回到原背景");
+  }else if(bgRunning){
+    toast("背景已切換");
+    syncLocalTile();
+  }else{
+    await startVirtualBackground();
+  }
 };
 $("chatBtn").onclick=()=>{
   $("chatPanel").classList.toggle("hidden");
