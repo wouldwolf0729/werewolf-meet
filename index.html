@@ -1788,7 +1788,7 @@ function tuneLatency(){
     const pc=sess&&sess.peerconnection&&sess.peerconnection.peerconnection;
     if(!pc||!pc.getReceivers)return;
     const tier=networkTier();
-    const target=tier>=2?(touchLike()?30:0):(tier===1?80:null); // ms; null = browser default
+    const target=tier>=2?0:(tier===1?40:null); // ms, as low as possible; null = browser default on poor net
     pc.getReceivers().forEach(r=>{
       try{if("jitterBufferTarget" in r)r.jitterBufferTarget=target;}catch(e){}
       try{if("playoutDelayHint" in r)
@@ -1804,16 +1804,17 @@ function tuneLatency(){
           params.degradationPreference=
             (typeof bgCanvasTrack!=="undefined"&&sd.track===bgCanvasTrack)
             ?"maintain-resolution":"maintain-framerate";
-        if(params.encodings&&params.encodings[0]){
-          params.encodings[0].priority=sd.track.kind==="audio"?"high":"low";
-          if(sd.track.kind==="video")params.encodings[0].maxFramerate=30;
-        }
+        if(params.encodings)params.encodings.forEach(enc=>{
+          enc.priority=sd.track.kind==="audio"?"high":"low";
+          enc.networkPriority=sd.track.kind==="audio"?"high":"low";
+          if(sd.track.kind==="video")enc.maxFramerate=30;
+        });
         const pr=sd.setParameters(params);if(pr&&pr.catch)pr.catch(()=>{});
       }catch(e){}
     });
   }catch(e){}
 }
-setInterval(()=>{if(me&&conferenceJoined)tuneLatency();},5000);
+setInterval(()=>{if(me&&conferenceJoined)tuneLatency();},2000);
 try{if(navigator.connection&&navigator.connection.addEventListener)
   navigator.connection.addEventListener("change",()=>applyReceiverConstraints());}catch(e){}
 function publishMediaState(){
@@ -2733,7 +2734,7 @@ async function startJitsi(domain){
            audioQuality:{stereo:false,opusMaxAverageBitrate:32000,
              enableOpusDtx:true},
            videoQuality:{codecPreferenceOrder:["VP8","VP9","H264"],
-             maxBitratesVideo:{low:120000,standard:500000,high:1500000}}}});
+             maxBitratesVideo:{low:90000,standard:400000,high:1000000}}}});
       jitsiConference=conf;
       lastReceiverKey="";lastSenderH=0;
       wireConference(conf,domain,gen,joinTimer);
@@ -2848,7 +2849,7 @@ function wireConference(conf,domain,gen,joinTimer){
         if(p.kind==="screen"){if(p.el)p.el.remove();participants.delete(p.id);}
       }
     });
-    renderVideo();applyReceiverConstraints();
+    renderVideo();applyReceiverConstraints();tuneLatency();
   });
   conf.on(E.TRACK_MUTE_CHANGED,track=>{
     if(track.isLocal()){
