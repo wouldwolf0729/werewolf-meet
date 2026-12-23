@@ -4140,17 +4140,29 @@ $("identityClearBtn").onclick=()=>{
   identityCards={};identitySent={};identityAcked={};identityRowsSig="";
   saveIdentityStore();renderIdentityPanel();toast("身份已清除");
 };
+let identityCurrent=null,identityTimer=null,identityLastKey="",identityLastAt=0;
 function showIdentityCard(seat,identity){
+  /* Auto-close after 1 second (user correction 2026-12-24):
+     simultaneous / remaining identity reveal shows the card for
+     1s then closes by itself; the 關閉 button still closes sooner.
+     Duplicate deliveries of the same card are dropped so a second
+     copy cannot restart/queue it. */
+  const key=seat+"|"+identity,now=Date.now();
+  if(key===identityLastKey&&now-identityLastAt<15000)return;
+  identityLastKey=key;identityLastAt=now;
   identityQueue.push({seat:seat,identity:identity});
   if(identityShowing)return;
   identityShowing=true;
   const next=()=>{
+    clearTimeout(identityTimer);identityTimer=null;
     const cur=identityQueue.shift();
-    if(!cur){identityShowing=false;
+    if(!cur){identityShowing=false;identityCurrent=null;
       $("identityPrompt").classList.add("hidden");return;}
+    identityCurrent=cur;
     $("identityPromptWho").textContent=cur.seat+"號，你的身份是";
     $("identityPromptCard").textContent=cur.identity;
     $("identityPrompt").classList.remove("hidden");
+    identityTimer=setTimeout(next,1000);
   };
   $("identityPromptClose").onclick=next;
   next();
@@ -6119,6 +6131,8 @@ function renderAll(){
   if(isMainHost())$("serverSel").value=state.server;
   updateControlUI();
   renderSeats();tickTimer();renderVideo();
+  if(identityShowing&&identityCurrent)
+    $("identityPrompt").classList.remove("hidden");
 }
 function mergedSpectators(){
   const out=[],seen=new Set();
