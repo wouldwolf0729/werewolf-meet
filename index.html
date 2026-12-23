@@ -674,7 +674,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
         <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，去「座位」面板拉他那列的音量到 0。設定會記住。</div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
-        <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止並下載檔案到這台裝置。錄影時全房會看到紅點提示。手機錄久了檔案會很大、也比較耗電。</div>
+        <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止並下載檔案到這台裝置。錄影紅點只有自己看得到。手機錄久了檔案會很大、也比較耗電。</div>
         <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
       </div>
@@ -3047,11 +3047,11 @@ $("chatForm").onsubmit=e=>{
    timer bar) and WebAudio mixes every open microphone (mine only
    while my mic is on; anyone muted is simply not heard, exactly as
    in the room). Stop downloads the file (mp4 where the browser
-   supports it, otherwise webm). The room is notified with a red
-   badge so nobody is recorded secretly. No screen-capture permission
+   supports it, otherwise webm). Only the recorder sees the red
+   badge (user decision 2026-12-23); nothing is broadcast to the room.
+   No screen-capture permission
    is needed because we composite the tiles we already receive. */
 let recState=null; // {recorder,chunks,canvas,ctx2d,stream,audioCtx,dest,sources:Map,raf,timer,startAt,mime,ext}
-const remoteRecBadges=new Map(); // deviceId -> {who,at}
 function recMimePick(){
   if(typeof MediaRecorder==="undefined")return null;
   const cands=[
@@ -3078,34 +3078,15 @@ function updateRecUI(){
     btn.classList.toggle("on",mine);
     btn.innerHTML=mine?"⏹<span>停止錄影</span>":"⏺<span>錄影</span>";
   }
-  const others=[...remoteRecBadges.values()];
   if(badge&&txt){
     if(mine){
       badge.classList.add("on");
       txt.textContent="錄影中 "+recFmt((Date.now()-recState.startAt)/1000);
-    }else if(others.length){
-      badge.classList.add("on");
-      txt.textContent=others.map(o=>o.who).join("、")+" 錄影中";
     }else badge.classList.remove("on");
   }
 }
-function recNotify(on){
-  try{sendSync({type:"recording",on:!!on,who:displayName(me.seat,me.name),
-    fromDevice:deviceId});}catch(e){}
-}
-function handleRecordingMsg(data,via){
-  if(!data||data.fromDevice===deviceId)return;
-  if(data.on){
-    remoteRecBadges.set(data.fromDevice,{who:String(data.who||"有人"),at:Date.now()});
-    toast("🔴 "+String(data.who||"有人")+" 開始錄影了");
-  }else{
-    remoteRecBadges.delete(data.fromDevice);
-    toast(String(data.who||"有人")+" 停止錄影");
-  }
-  updateRecUI();
-  if(via==="peer"&&me&&me.role==="host")
-    sendSync({type:"recording",on:!!data.on,who:data.who,fromDevice:data.fromDevice});
-}
+function recNotify(on){/* recording badge is private: never broadcast */}
+function handleRecordingMsg(data,via){/* ignore recording notices from older versions */}
 /* draw one tile into the recording canvas */
 function recDrawTile(c,x,y,w,h,t){
   c.save();
