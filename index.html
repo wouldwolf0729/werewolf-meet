@@ -361,20 +361,24 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #menuBtn.on{background:var(--accent);color:#1a1400}
   #menuBtn.on span{color:#5c4a00}
   #tabbar{display:none}
-  /* menu + panels sit IN FLOW above the button bar: the video area moves
-     up and shrinks (and stays scrollable), nothing is covered by them */
+  /* FINAL (user screenshots): menu + panels are OVERLAYS above the button
+     bar covering the lower video — that is fine. The video area NEVER
+     shrinks, so tiles keep the exact 2-column large size they have with
+     no panel open (never 4-column small tiles). */
   #main{min-height:0}
-  #videoWrap{flex:1 1 auto;min-height:170px}
-  #videoStage{min-height:170px}
-  #moreMenu{display:none;flex:0 0 auto;position:relative;z-index:15;background:var(--bg2);border-top:1px solid var(--line);
+  #videoWrap{flex:1 1 auto;min-height:0}
+  #videoStage{min-height:0}
+  #moreMenu{display:none;position:fixed;left:0;right:0;bottom:var(--barH);z-index:25;
+    background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+    box-shadow:0 -12px 40px #000c;
     padding:10px;grid-template-columns:1fr 1fr 1fr;gap:8px}
-  /* 計時/座位/控制 panel: in flow under the video (not a fixed overlay),
-     so opening it pushes/shrinks the video up instead of covering tiles */
-  #sidebar{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;
-    width:auto;margin:0;flex:0 1 auto;min-height:0;max-height:min(46dvh,calc(100dvh - 350px));
-    transform:none;visibility:visible;display:none;
-    border-radius:0;box-shadow:none}
-  #sidebar.open{display:flex;transform:none;box-shadow:none}
+  /* 計時/座位/控制 panel: fixed overlay over the lower video, same as
+     desktop; opening/closing it does not resize the video stage at all */
+  #sidebar{position:fixed;left:0;right:0;bottom:var(--barH);z-index:20;
+    width:auto;margin:0;max-height:min(72dvh,calc(100dvh - var(--barH) - 8px));
+    transform:translateY(115%);visibility:hidden;display:flex;
+    border-radius:18px 18px 0 0;box-shadow:none}
+  #sidebar.open{transform:translateY(0);visibility:visible;box-shadow:0 -12px 40px #000c}
   #moreMenu.open{display:grid}
   #moreMenu button{min-height:62px;border-radius:14px;font-size:20px;font-weight:700;
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;padding:6px 2px}
@@ -1107,11 +1111,9 @@ document.querySelectorAll("[data-tab]").forEach(b=>{
     document.querySelectorAll("#sidebar .panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===tab));
     if(already){sb.classList.remove("open");}
     else{b.classList.add("on");sb.classList.add("open");
-      if(typeof closeMoreMenuSilent==="function")closeMoreMenuSilent(); // menu+panel never stack and squeeze video
-      // phone portrait: panel is in flow, video moves up — show its top
-      if(portraitMQ.matches)$("videoStage").scrollTop=0;}
-    // reflow tiles for the shrunken/restored video area (next frame,
-    // after the in-flow panel/menu has taken/released its height)
+      if(typeof closeMoreMenuSilent==="function")closeMoreMenuSilent(); // menu+panel never stack
+      // panel is an overlay: video stage size/tiles/scroll stay untouched
+    }
     if(me)requestAnimationFrame(()=>renderVideo());
   };
 });
@@ -1159,8 +1161,7 @@ $("menuBtn").onclick=e=>{
     document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("on"));}
   $("menuBtn").classList.toggle("on",open);
   $("menuBtn").setAttribute("aria-expanded",open?"true":"false");
-  if(open)$("videoStage").scrollTop=0; // video moves up, top tiles visible
-  if(me)requestAnimationFrame(()=>renderVideo()); // area shrinks/grows, tiles reflow
+  // menu is an overlay: video stage size/tiles/scroll stay untouched
 };
 document.addEventListener("click",e=>{
   if(!$("moreMenu").classList.contains("open"))return;
