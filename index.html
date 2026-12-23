@@ -744,6 +744,36 @@ function removeDevice(seat,name,id){
   aggregateMedia(seat,name);
   return list.filter(d=>d.online!==false).length;
 }
+/* Leaving must empty the seat on EVERY screen: tile back to 空位,
+   seat table row empty, nickname gone. Aux devices of the same person
+   keep the seat: only when the LAST device leaves is it cleared. */
+function clearSeatPerson(seat,name,devId){
+  if(!state||!name)return 0;
+  normalizeState(state);
+  if(seat!==-1){const cur=personSeatByName(name);if(cur!==null)seat=cur;}
+  if(seat===-1){
+    state.spectators=state.spectators.filter(x=>devId?x.deviceId!==devId:x.name!==name);
+    return 0;
+  }
+  if(devId){
+    const remaining=removeDevice(seat,name,devId);
+    if(remaining>0)return remaining; // another device stays: seat stays
+  }else{
+    /* no device id (video USER_LEFT): another tile of the same person
+       still in the room means an aux device remains, keep the seat */
+    let others=0;
+    try{participants.forEach(x=>{if(!x.isLocal&&x.kind==="camera"&&x.seat===seat&&x.name===name)others++;});}catch(e){}
+    if(others>0)return others;
+    const list=(state.devices&&state.devices[deviceKey(seat,name)])||[];
+    list.forEach(d=>{if(state.deviceMedia)delete state.deviceMedia[d.id];});
+  }
+  if(seat===0)state.hosts=state.hosts.filter(h=>h.name!==name);
+  else delete state.seats[seat];
+  if(state.speaker===seat)state.speaker=null;
+  delete state.media[mediaKey(seat,name)];
+  if(state.devices)delete state.devices[deviceKey(seat,name)];
+  return 0;
+}
 function aggregateMedia(seat,name){
   if(!state)return;
   const vals=Object.values(state.deviceMedia||{}).filter(v=>v.seat===seat&&v.name===name);
@@ -1003,11 +1033,23 @@ function leaveRoom(forget){
   if(forget){try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}}
   else saveLastRoom(); // keep the record: home shows 回到剛剛的房間 + code
   suppressSaveLast=false;returningToLast=false;clearTimeout(returnTimer);
-  try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId,spectator:isSpectator()||undefined});}catch(e){}
+  try{
+    if(me&&me.role==="guest")
+      sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId,spectator:isSpectator()||undefined});
+    else if(me&&me.role==="host"&&state){
+      /* main host leaving: empty my seat and broadcast it before going,
+         so everyone else sees 空位 instead of a frozen name tile
+         (aux device of mine still present keeps the seat) */
+      clearSeatPerson(me.seat,me.name,deviceId);
+      broadcast();
+    }
+  }catch(e){}
   clearInterval(helloTimer);
   videoGen++;
-  teardownVideo(true).finally(()=>{location.href=location.pathname;});
-  setTimeout(()=>{location.href=location.pathname;},1200);
+  /* brief flush delay so the leave/state message reaches the room
+     before the conference connection is torn down */
+  setTimeout(()=>teardownVideo(true).finally(()=>{location.href=location.pathname;}),400);
+  setTimeout(()=>{location.href=location.pathname;},1600);
 }
 function askLeave(){$("leaveConfirm").classList.remove("hidden");}
 $("leaveCancelBtn").onclick=()=>$("leaveConfirm").classList.add("hidden");
@@ -1892,11 +1934,19 @@ function wireConference(conf,domain,gen,joinTimer){
   });
   conf.on(E.USER_LEFT,id=>{
     const gone=participants.get(id);
-    if(gone&&gone.seat===-1&&me.role==="host"&&state){
-      normalizeState(state);
-      let changed=false;
-      state.spectators.forEach(x=>{if(x.name===gone.name&&x.online!==false){x.online=false;changed=true;}});
-      if(changed)setTimeout(()=>hostChanged(),0);
+    if(gone&&me.role==="host"&&state&&gone.seat!==null&&gone.seat!==undefined){
+      const gSeat=gone.seat,gName=gone.name;
+      /* grace period: a backgrounded/reconnecting device reappears as a
+         participant with the same seat+name and keeps its seat; only a
+         person who is really gone gets emptied (tile + seat table) */
+      setTimeout(()=>{
+        if(!me||me.role!=="host"||!state)return;
+        let back=false;
+        participants.forEach(x=>{if(x.kind==="camera"&&x.seat===gSeat&&x.name===gName)back=true;});
+        if(back)return;
+        clearSeatPerson(gSeat,gName,null);
+        hostChanged();
+      },8000);
     }
     [id,id+"-screen"].forEach(k=>{
       const p=participants.get(k);
@@ -2933,19 +2983,11 @@ function hostOnData(conn,data,via){
       if(conn&&conn._key&&guestConns[conn._key]===conn)delete guestConns[conn._key];
       hostChanged();return;
     }
-    const curL=personSeatByName(name);if(curL!==null)seat=curL;
     const devId=String(data.deviceId||"");
-    const remaining=devId?removeDevice(seat,name,devId):0;
     if(conn&&conn._key&&guestConns[conn._key]===conn)delete guestConns[conn._key];
-    if(remaining>0){
-      // aux/main device left but another device of same person stays: seat stays
-    }else if(seat===0){
-      state.hosts=state.hosts.filter(h=>h.main||h.name!==name);
-      delete state.media[mediaKey(0,name)];
-    }else{
-      if(state.seats[seat]&&!state.seats[seat].host)delete state.seats[seat];
-      if(state.speaker===seat)state.speaker=null;
-    }
+    /* empties the seat everywhere unless an aux device of the same
+       person is still in the room (then the seat is kept) */
+    clearSeatPerson(seat,name,devId||null);
     hostChanged();
   }
 }
