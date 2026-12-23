@@ -3684,28 +3684,28 @@ function recDrawFrame(){
   if(!recState)return;
   const c=recState.ctx2d,W=recState.canvas.width,H=recState.canvas.height;
   c.fillStyle="#0b1220";c.fillRect(0,0,W,H);
-  // top bar: room + timer
-  const barH=54;
+  // top bar: room + timer (u scales the bar with the canvas size)
+  const u=H/720,barH=Math.round(54*u);
   c.fillStyle="#101827";c.fillRect(0,0,W,barH);
   c.fillStyle="#fff";c.textAlign="left";c.textBaseline="middle";
-  c.font="800 24px sans-serif";
-  c.fillText("🐺 狼人殺視訊　房間碼 "+(me?me.code:""),18,barH/2);
+  c.font="800 "+Math.round(24*u)+"px sans-serif";
+  c.fillText("🐺 狼人殺視訊　房間碼 "+(me?me.code:""),18*u,barH/2);
   let speakerTxt="尚未指定發言者",timeTxt="2:00";
   try{
     const sl=$("speakerLabel");if(sl)speakerTxt=sl.textContent||speakerTxt;
     timeTxt=fmt(remainingNow());
   }catch(e){}
-  c.textAlign="center";c.font="700 23px sans-serif";
+  c.textAlign="center";c.font="700 "+Math.round(23*u)+"px sans-serif";
   c.fillText(speakerTxt,W/2,barH/2);
-  c.textAlign="right";c.font="900 34px sans-serif";
+  c.textAlign="right";c.font="900 "+Math.round(34*u)+"px sans-serif";
   c.fillStyle=(state&&state.timer&&(state.timer.running||state.timer.finished)&&
     remainingNow()<=10)?"#ff5252":"#fff";
-  c.fillText(timeTxt,W-18,barH/2);
+  c.fillText(timeTxt,W-18*u,barH/2);
   // red dot + elapsed
   c.fillStyle="#ff2d2d";c.beginPath();
-  c.arc(W-150,barH/2,7,0,Math.PI*2);c.fill();
-  c.fillStyle="#fff";c.textAlign="right";c.font="700 20px sans-serif";
-  c.fillText(recFmt((Date.now()-recState.startAt)/1000),W-165,barH/2);
+  c.arc(W-150*u,barH/2,7*u,0,Math.PI*2);c.fill();
+  c.fillStyle="#fff";c.textAlign="right";c.font="700 "+Math.round(20*u)+"px sans-serif";
+  c.fillText(recFmt((Date.now()-recState.startAt)/1000),W-165*u,barH/2);
   if(state&&state.night){
     c.fillStyle="#03060f";c.fillRect(0,barH,W,H-barH);
     c.textAlign="center";c.fillStyle="#fff";
@@ -3716,25 +3716,30 @@ function recDrawFrame(){
     const normal=tiles;
     const mode=(state&&state.mode)||12;
     const cols=mode>10?5:4;
-    const gap=6,pad=8;
-    // mirror the desktop/tablet grid: 12p host/1/2/3/4, 5-8 under 1-4,
-    // 9-12 under 5-8; 10p host/1/2/3, 4/5/6/7, 8/9/10 centered.
-    // Recording tiles stretch taller to fill the whole canvas height
-    // (user 2026-12-23: recorded tiles were small with big black bars);
-    // video inside is cover-cropped, never distorted.
+    const gap=Math.round(6*u),pad=Math.round(10*u);
+    // Mirror the desktop grid in the user's photo (2026-12-23):
+    // 12p host/1/2/3/4, 5-8 under 1-4, 9-12 under 5-8;
+    // 10p host/1/2/3, 4/5/6/7, 8/9/10 centered. The whole seat grid
+    // sits in the CENTER of the recording (equal margins left/right
+    // and top/bottom below the timer bar), tiles as large as that
+    // allows at a desktop-like 4:3 shape; video inside is
+    // cover-cropped, never distorted.
     const rowCounts=mode>10?[5,4,4]:[4,4,Math.max(0,normal.length-8)];
     const rows=rowCounts.length;
-    const availH=H-barH-pad*2;
-    const tw=(W-pad*2-gap*(cols-1))/cols;
-    const th=(availH-gap*(rows-1))/rows;
+    const availW=W-pad*2,availH=H-barH-pad*2;
+    const aspect=4/3;
+    const tw=Math.min((availW-gap*(cols-1))/cols,
+      ((availH-gap*(rows-1))/rows)*aspect);
+    const th=tw/aspect;
     const gridW=cols*tw+(cols-1)*gap;
     const gridH=rows*th+(rows-1)*gap;
-    const top=barH+(H-barH-gridH)/2; // centered vertically
+    const left=(W-gridW)/2;                    // centered horizontally
+    const top=barH+(H-barH-gridH)/2;           // centered vertically
     let recIdx=0;
     rowCounts.forEach((rowCount,row)=>{
       const offset=mode>10?(row===0?0:1):(cols-rowCount)/2;
       for(let col=0;col<rowCount&&recIdx<normal.length;col++,recIdx++){
-        const x=(W-gridW)/2+(offset+col)*(tw+gap);
+        const x=left+(offset+col)*(tw+gap);
         const y=top+row*(th+gap);
         recDrawTile(c,x,y,tw,th,normal[recIdx]);
       }
@@ -3787,7 +3792,10 @@ async function startRecording(){
   }
   try{
     const canvas=document.createElement("canvas");
-    canvas.width=1280;canvas.height=720;
+    // desktop/tablet record bigger (1920x1080, like the desktop view);
+    // phones stay 1280x720 so recording does not overheat/lag them
+    const bigRec=(typeof phoneLike!=="function")||!phoneLike();
+    canvas.width=bigRec?1920:1280;canvas.height=bigRec?1080:720;
     const ctx2d=canvas.getContext("2d");
     const AC=window.AudioContext||window.webkitAudioContext;
     if(!AC)throw new Error("no audio context");
@@ -3802,7 +3810,7 @@ async function startRecording(){
     for(const cand of picks){
       try{
         const r=new MediaRecorder(stream,{mimeType:cand.mime,
-          videoBitsPerSecond:2500000,audioBitsPerSecond:128000});
+          videoBitsPerSecond:bigRec?5000000:2500000,audioBitsPerSecond:128000});
         // the browser may silently substitute another codec; only
         // keep a recorder whose actual type Windows/phones can open
         if(!recMimeAcceptable(r.mimeType,cand.ext))continue;
