@@ -935,13 +935,30 @@ function enforceAuxExclusive(){
   }
 }
 function isMainHost(){return !!me&&me.role==="host";}
+function personRecord(seat,name){
+  if(!state||!name)return null;
+  if(seat===-1)return (state.spectators||[]).find(x=>x.name===name)||null;
+  if(seat===0)return (state.hosts||[]).find(x=>x.name===name)||null;
+  const o=state.seats&&state.seats[seat];
+  return o&&o.name===name?o:null;
+}
+function isCoHostPerson(seat,name){
+  const r=personRecord(seat,name);
+  if(!r||r.main)return false;
+  if(r.coHost)return true;
+  // legacy: a guest in the single host seat is a co-host unless the
+  // main host cancelled it (control:false)
+  return seat===0&&r.control!==false;
+}
 function isCoHost(){
-  if(!me||me.role!=="guest"||me.seat!==0)return false;
-  // seat-0 person who was transferred away from keeps the seat but
-  // becomes a regular participant (control:false in state)
-  const h=state&&(state.hosts||[])[0];
-  if(h&&h.name===me.name&&h.control===false)return false;
-  return true;
+  if(!me||me.role!=="guest")return false;
+  if(isCoHostPerson(me.seat,me.name))return true;
+  // seat may have just changed: find myself by name anywhere
+  if(state){
+    if((state.spectators||[]).some(x=>x.name===me.name&&x.coHost&&!x.main))return true;
+    if(Object.values(state.seats||{}).some(o=>o&&o.name===me.name&&o.coHost&&!o.main))return true;
+  }
+  return false;
 }
 function canControl(){return isMainHost()||isCoHost();}
 function inviteLink(){return location.origin+location.pathname+"?room="+me.code+"&mode="+state.mode;}
@@ -1178,7 +1195,7 @@ function updateControlUI(){
   $("seatHint").textContent=isSpectator()
     ?"你是觀戰：不占座位、不能發言，可以看畫面和聊天。黃框是目前發言者。"
     :ctl
-    ?"自己換位按上面「換座位」；調別人按該列「調座位」（空位移動、有人交換）。"+(isMainHost()?"移交主持人按該列「移交主持」。":"")+"黃框是目前發言者。"
+    ?"自己換位按上面「換座位」；調別人按該列「調座位」（空位移動、有人交換）。"+(isMainHost()?"設／取消共同主持、移交主持人按該列按鈕。":"")+"黃框是目前發言者。"
     :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；黃框是目前發言者。";
 }
 function setSync(kind,text){
@@ -1666,9 +1683,9 @@ function mergedHosts(){ // every 主持位 person: main host + co-hosts who join
   const add=(h,fromVideo)=>{
     if(!h||!h.name)return;
     let e=byName.get(h.name);
-    if(!e){e={name:h.name,online:!!h.online,hand:!!h.hand,main:!!h.main,control:h.control,auxDevices:!!h.auxDevices,fromVideo:!!fromVideo};
+    if(!e){e={name:h.name,online:!!h.online,hand:!!h.hand,main:!!h.main,control:h.control,coHost:!!h.coHost,auxDevices:!!h.auxDevices,fromVideo:!!fromVideo};
       byName.set(h.name,e);out.push(e);}
-    else{e.online=e.online||!!h.online;e.hand=e.hand||!!h.hand;e.main=e.main||!!h.main;if(h.control!==undefined)e.control=h.control;e.auxDevices=e.auxDevices||!!h.auxDevices;}
+    else{e.online=e.online||!!h.online;e.hand=e.hand||!!h.hand;e.main=e.main||!!h.main;if(h.control!==undefined)e.control=h.control;e.coHost=e.coHost||!!h.coHost;e.auxDevices=e.auxDevices||!!h.auxDevices;}
   };
   if(state)(state.hosts||[]).forEach(h=>add(h,false));
   participants.forEach(p=>{
@@ -1684,7 +1701,7 @@ function mergedHosts(){ // every 主持位 person: main host + co-hosts who join
 function ensureStateSeat(n){
   if(!state.seats[n]){
     const m=mergedSeats()[n];
-    if(m)state.seats[n]={name:m.name,alive:m.alive!==false,host:!!m.host,online:true};
+    if(m)state.seats[n]={name:m.name,alive:m.alive!==false,host:!!m.host,main:!!m.main,coHost:!!m.coHost,online:true};
   }
   return state.seats[n];
 }
@@ -3551,7 +3568,7 @@ function materializeSeat(seat){
   if(seat===0){
     if(!state.hosts.length){
       const h=mergedHosts()[0];
-      if(h)state.hosts.push({name:h.name,online:true,hand:!!h.hand,main:!!h.main,control:h.control});
+      if(h)state.hosts.push({name:h.name,online:true,hand:!!h.hand,main:!!h.main,control:h.control,coHost:!!h.coHost});
     }
     return state.hosts[0]||null;
   }
@@ -3560,7 +3577,7 @@ function materializeSeat(seat){
 function extractPerson(seat){
   if(seat===0){
     const h=state.hosts[0];state.hosts=[];
-    return h?Object.assign({},h,{alive:true,host:!!h.main,control:h.control}):null;
+    return h?Object.assign({},h,{alive:true,host:!!h.main,control:h.control,coHost:!!h.coHost}):null;
   }
   const occ=state.seats[seat];delete state.seats[seat];
   return occ?Object.assign({},occ):null;
@@ -3568,10 +3585,10 @@ function extractPerson(seat){
 function placePerson(seat,person){
   if(seat===0){
     state.hosts=[{name:person.name,online:person.online!==false,hand:!!person.hand,
-      main:!!person.main,control:person.control,auxDevices:!!person.auxDevices}];
+      main:!!person.main,control:person.control,coHost:!!person.coHost,auxDevices:!!person.auxDevices}];
   }else{
     state.seats[seat]={name:person.name,alive:person.alive===false?false:true,
-      host:!!person.main,main:!!person.main,control:person.control,online:person.online!==false,
+      host:!!person.main,main:!!person.main,control:person.control,coHost:!!person.coHost,online:person.online!==false,
       hand:!!person.hand,auxDevices:!!person.auxDevices};
   }
 }
@@ -3684,6 +3701,29 @@ $("seatMovePrompt").onclick=e=>{if(e.target===$("seatMovePrompt"))closeSeatMove(
 
 /* co-host control: co-hosts send commands, the main host executes and
    broadcasts the resulting state, so there is one authority */
+/* multiple co-hosts: main host designates any player / host-seat /
+   spectator as co-host; they send control commands, main executes */
+function setCoHost(seat,name,on){
+  if(!isMainHost()||!state||!name)return;
+  normalizeState(state);
+  if(seat===-1){
+    let sp=state.spectators.find(x=>x.name===name);
+    if(!sp){const m=mergedSpectators().find(x=>x.name===name);
+      if(!m){toast("這位觀戰者不在房間了");return;}
+      sp={name:name,online:true,deviceId:m.deviceId||""};state.spectators.push(sp);}
+    if(sp.main){toast("他是主主持");return;}
+    sp.coHost=!!on;
+  }else{
+    materializeSeat(seat);
+    const r=personRecord(seat,name);
+    if(!r){toast("這個人不在座位上了");return;}
+    if(r.main){toast("他是主主持");return;}
+    r.coHost=!!on;
+    if(seat===0)r.control=!!on;
+  }
+  hostChanged();
+  toast(on?("已設 "+displayName(seat,name)+" 為共同主持"):("已取消 "+displayName(seat,name)+" 的共同主持"));
+}
 function controlAction(action,payload){
   if(isMainHost())executeControl(action,payload||{});
   else if(isCoHost())sendSync({type:"control",action:action,payload:payload||{},
@@ -3729,6 +3769,12 @@ function executeControl(action,pl){
     }
   }
   else if(action==="muteAll"){sendSync({type:"muteAll"});muteSelf();}
+  else if(action==="mutePerson"){
+    const seat=+pl.seat,nm=String(pl.name||"");
+    if(seat===me.seat&&nm===me.name){muteSelf();toast("麥克風已關閉");}
+    else{sendSync({type:"mutePerson",targetSeat:seat,targetName:nm});
+      toast("已關閉 "+displayName(seat,nm)+" 的麥克風");}
+  }
   else if(action==="night"){
     state.night=!state.night;
     if(state.night){sendSync({type:"muteAll"});muteSelf();}
@@ -3766,6 +3812,14 @@ function applyTransferToState(st,t){
   (st.hosts||[]).forEach(h=>{h.main=false;});
   Object.values(st.seats||{}).forEach(o=>{if(o){o.main=false;o.host=false;}});
   (st.spectators||[]).forEach(x=>{x.main=false;});
+  // recipient becomes main (no longer just co-host); old main becomes
+  // regular; other co-hosts keep their co-host rights
+  const rec=t.toSeat===-1?(st.spectators||[]).find(x=>x.name===t.toName)
+    :t.toSeat===0?(st.hosts||[])[0]:(st.seats||{})[t.toSeat];
+  if(rec)rec.coHost=false;
+  const oldRec=t.fromSeat===-1?(st.spectators||[]).find(x=>x.name===t.fromName)
+    :t.fromSeat===0?(st.hosts||[]).find(x=>x.name===t.fromName):(st.seats||{})[t.fromSeat];
+  if(oldRec)oldRec.coHost=false;
   // recipient becomes main host (spectator recipient keeps spectating,
   // just gains host control; they can transfer back the same way)
   if(t.toSeat===-1){
@@ -3971,7 +4025,7 @@ function hostOnData(conn,data,via){
     if(conn){conn._key=seat+":"+devId;conn._seat=seat;conn._name=name;conn._deviceId=devId;
       guestConns[conn._key]=conn;}
     state.seats[seat]={name:name,alive:occ?occ.alive!==false:true,host:!!(occ&&occ.host),
-      main:!!(occ&&occ.main),online:true,hand:occ?!!occ.hand:false,
+      main:!!(occ&&occ.main),coHost:!!(occ&&occ.coHost),control:occ?occ.control:undefined,online:true,hand:occ?!!occ.hand:false,
       auxDevices:!!(occ&&occ.auxDevices)};
     refreshAuxFlags(seat,name);
     if(data.aux==="replace"&&reg.others.length&&!(occ&&occ.main)){
@@ -3990,8 +4044,10 @@ function hostOnData(conn,data,via){
     if(!r.ok)sendSync({type:"seatChangeDenied",
       targetName:String(data.fromName||""),reason:r.reason});
   }else if(data.type==="control"){
-    const sender=state.hosts.find(x=>x.name===data.fromName);
-    if(sender&&sender.control!==false)executeControl(data.action,data.payload||{});
+    if(isCoHostPerson(+data.fromSeat,String(data.fromName||""))||
+       (state.spectators||[]).some(x=>x.name===data.fromName&&x.coHost&&!x.main)||
+       Object.values(state.seats||{}).some(o=>o&&o.name===data.fromName&&o.coHost&&!o.main))
+      executeControl(data.action,data.payload||{});
   }else if(data.type==="mediaState"){
     let seat=+data.seat;const name=String(data.name||"").slice(0,16);
     const curM=personSeatByName(name);if(curM!==null)seat=curM;
@@ -4063,6 +4119,11 @@ function guestOnData(data,via){
     if(data.targetName===me.name)toast(data.reason||"換座位失敗，請再選一次");
   }else if(data.type==="muteAll"){
     muteSelf();
+  }else if(data.type==="mutePerson"){
+    if(+data.targetSeat===me.seat&&data.targetName===me.name){
+      muteSelf();updateToolbar();
+      toast("主持人已關閉你的麥克風，需要時可自己再開");
+    }
   }else if(data.type==="chat"){
     if(data.msg)receiveChat(data.msg);
   }else if(data.type==="recording"){
@@ -4272,17 +4333,17 @@ function renderAll(){
 }
 function mergedSpectators(){
   const out=[],seen=new Set();
-  const add=(name,deviceId,online,main)=>{
+  const add=(name,deviceId,online,main,coHost)=>{
     if(!name||online===false)return;
     const key=deviceId?("d:"+deviceId):("n:"+name);
     if(seen.has(key)){
-      if(main){const e=out.find(x=>(x.deviceId?("d:"+x.deviceId):("n:"+x.name))===key);
-        if(e)e.main=true;}
+      const e=out.find(x=>(x.deviceId?("d:"+x.deviceId):("n:"+x.name))===key);
+      if(e){if(main)e.main=true;if(coHost)e.coHost=true;}
       return;}
     seen.add(key);
-    out.push({name:name,deviceId:deviceId||"",online:true,main:!!main});
+    out.push({name:name,deviceId:deviceId||"",online:true,main:!!main,coHost:!!coHost});
   };
-  if(state)(state.spectators||[]).forEach(x=>add(x.name,x.deviceId,x.online,x.main));
+  if(state)(state.spectators||[]).forEach(x=>add(x.name,x.deviceId,x.online,x.main,x.coHost));
   participants.forEach(p=>{if(p.kind==="camera"&&p.seat===-1&&!p.placeholder)add(p.name,"",true);});
   if(isSpectator())add(me.name,deviceId,true);
   return out;
@@ -4295,7 +4356,7 @@ function renderSeats(){
     const div=document.createElement("div");
     div.className="seat";
     div.style.gridColumn="1 / -1";
-    const status=(h.online===false?"連線中斷":(h.main?"主主持（法官）":(h.control===false?"一般（已移交）":"共同主持（法官）")))+(h.auxDevices?"・含副裝置":"");
+    const status=(h.online===false?"連線中斷":(h.main?"主主持（法官）":(isCoHostPerson(0,h.name)?"共同主持（法官）":"一般（已移交）")))+(h.auxDevices?"・含副裝置":"");
     div.innerHTML='<div class="seat-top"><div class="badge">主</div>'+
       '<div class="seat-name">'+esc(h.name)+'</div></div>'+
       '<div class="seat-status">主持位・'+status+'</div>';
@@ -4304,7 +4365,17 @@ function renderSeats(){
       const mv=document.createElement("button");mv.type="button";mv.textContent="調座位";
       mv.onclick=e=>{e.stopPropagation();openSeatMove(0,"host");};
       btns.appendChild(mv);
+      if(!(me.seat===0&&me.name===h.name)){
+        const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
+        mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:0,name:h.name});};
+        btns.appendChild(mu);
+      }
       if(isMainHost()&&!(me.seat===0&&me.name===h.name)&&h.online!==false){
+        const co=document.createElement("button");co.type="button";
+        const isCo=isCoHostPerson(0,h.name);
+        co.textContent=isCo?"取消共同主持":"設共同主持";
+        co.onclick=e=>{e.stopPropagation();setCoHost(0,h.name,!isCo);};
+        btns.appendChild(co);
         const tr=document.createElement("button");tr.type="button";tr.textContent="移交主持";
         tr.onclick=e=>{e.stopPropagation();openTransfer(0,h.name);};
         btns.appendChild(tr);
@@ -4323,7 +4394,7 @@ function renderSeats(){
     if(!occ)status="空位";
     else if(occ.alive===false)status="已出局";
     else if(state.speaker===n)status="發言中";
-    else status=(occ.online===false?"連線中斷":(occ.host?"主持人":"存活"))+(occ.auxDevices?"・含副裝置":"");
+    else status=(occ.online===false?"連線中斷":(occ.main?"主主持":occ.coHost?"共同主持・存活":"存活"))+(occ.auxDevices?"・含副裝置":"");
     div.innerHTML='<div class="seat-top"><div class="badge">'+n+'</div>'+
       '<div class="seat-name">'+(occ?esc(occ.name):"空位")+'</div></div>'+
       '<div class="seat-status">'+n+'號・'+status+'</div>';
@@ -4337,7 +4408,16 @@ function renderSeats(){
       const mv=document.createElement("button");mv.type="button";mv.textContent="調座位";
       mv.onclick=e=>{e.stopPropagation();openSeatMove(n,"host");};
       btns.appendChild(speak);btns.appendChild(dead);btns.appendChild(mv);
+      if(!(me.seat===n&&me.name===occ.name)){
+        const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
+        mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:n,name:occ.name});};
+        btns.appendChild(mu);
+      }
       if(isMainHost()&&!(me.seat===n&&me.name===occ.name)&&occ.online!==false){
+        const co=document.createElement("button");co.type="button";
+        co.textContent=occ.coHost?"取消共同主持":"設共同主持";
+        co.onclick=e=>{e.stopPropagation();setCoHost(n,occ.name,!occ.coHost);};
+        btns.appendChild(co);
         const tr=document.createElement("button");tr.type="button";tr.textContent="移交主持";
         tr.onclick=e=>{e.stopPropagation();openTransfer(n,occ.name);};
         btns.appendChild(tr);
@@ -4363,14 +4443,18 @@ function renderSeats(){
     row.className="seat";row.style.gridColumn="1 / -1";
     row.innerHTML='<div class="seat-top"><div class="badge">👀</div>'+
       '<div class="seat-name">'+esc(x.name)+'</div></div>'+
-      '<div class="seat-status">'+(x.main?"主持人（觀戰身分主持）":"觀戰中")+'</div>';
+      '<div class="seat-status">'+(x.main?"主主持（觀戰身分主持）":x.coHost?"共同主持（觀戰身分）":"觀戰中")+'</div>';
     const btns=document.createElement("div");btns.className="seat-btns";
     if(isMainHost()&&!x.main&&!(me.seat===-1&&me.name===x.name)){
+      const co=document.createElement("button");co.type="button";
+      co.textContent=x.coHost?"取消共同主持":"設共同主持";
+      co.onclick=e=>{e.stopPropagation();setCoHost(-1,x.name,!x.coHost);};
+      btns.appendChild(co);
       const tr=document.createElement("button");tr.type="button";tr.textContent="移交主持";
       tr.onclick=e=>{e.stopPropagation();openTransfer(-1,x.name);};
       btns.appendChild(tr);
     }
-    if(!x.main){
+    if(!x.main&&!x.coHost){
       const kb=document.createElement("button");kb.type="button";kb.textContent="踢出觀戰";
       kb.onclick=e=>{e.stopPropagation();controlAction("kickSpectator",{deviceId:x.deviceId||"",name:x.name});};
       btns.appendChild(kb);
