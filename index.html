@@ -607,6 +607,7 @@ let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
 let createMode=12, inviteMode=null;
 let guestGotState=false, helloTimer=null, hostResumed=false;
+let everSynced=false, returnRetryTimer=null, lastFullscreenExitAt=0;
 /* aux-device mode: same person, two devices, same nickname+seat.
    auxMode: null=main device, "mic"=mic only (no camera), "cam"=camera only (mic forced muted) */
 const deviceId="d"+Date.now().toString(36)+Math.random().toString(36).slice(2,9);
@@ -809,6 +810,13 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     },0);
     return;
   }
+  if(last&&!room){
+    /* Show the last room code right in the join box too, so even if the
+       banner is missed the code + seat are visible and ready to rejoin. */
+    $("joinCode").value=last.code;
+    fillSeatOptions($("joinSeat"),(last.mode===10||last.mode===12)?last.mode:12,false,true,last.seat);
+    $("joinSeat").value=String(last.seat);
+  }
   if(last&&last.role==="host"&&hr&&hr.code===last.code){
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="繼續主持上一間房間（房間碼 "+hr.code+"・"+hr.mode+" 人版・你是 "+(hr.seat===0?"主持位":""+hr.seat+"號")+"｜"+hr.name+"）";
@@ -836,7 +844,10 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
         const c=probePeer.connect(hostPeerId(last.code),{reliable:true});
         c.on("open",()=>{try{c.send({type:"probe",seat:last.seat,name:last.name});}catch(e){}});
         c.on("data",d=>{
-          if(d&&d.type==="probeResult"&&d.occupied){clearLastRoom();}
+          /* Never clear the last-room record on a probe answer: a stale
+             "occupied" (old online flag / same seat rejoining) once erased
+             the only copy of the room code and the user could not get back.
+             The banner always stays; joining itself decides. */
           killProbe();
         });
         c.on("error",killProbe);
@@ -900,7 +911,7 @@ function setSync(kind,text){
 }
 function leaveRoom(){
   try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
-  if(!suppressSaveLast)saveLastRoom(); // home shows 回到剛剛的房間
+  saveLastRoom(); // ALWAYS keep the record: home shows 回到剛剛的房間 + code
   suppressSaveLast=false;returningToLast=false;clearTimeout(returnTimer);
   try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId});}catch(e){}
   clearInterval(helloTimer);
@@ -1998,6 +2009,8 @@ $("stageFullBtn").onclick=toggleFullscreen;
    page is backgrounded) must never leave frozen tiles: re-layout, then
    replay/re-attach in a couple of passes once the new size settles */
 function onFullscreenChange(){
+  if(!document.fullscreenElement&&!document.webkitFullscreenElement)
+    lastFullscreenExitAt=Date.now();
   syncFullBtns();
   if(!me)return;
   [60,350,900].forEach(ms=>setTimeout(()=>{if(!me)return;renderVideo();replayAllMedia();},ms));
@@ -2093,18 +2106,24 @@ function startHelloRetry(){
     sendHello();
   },4000);
 }
+function startReturnRetry(){
+  /* Guest has not synced with the host yet (returning / host backgrounded /
+     server switch / slow network): stay IN the room and keep retrying.
+     Never kick back to the home page and never clear the last-room record;
+     the old 12-second kick erased the room code and stranded the user. */
+  clearInterval(returnRetryTimer);
+  returnRetryTimer=setInterval(()=>{
+    if(!me||me.role!=="guest"||guestGotState){clearInterval(returnRetryTimer);return;}
+    setSync("wait","重連中…留在房間裡自動重試");
+    saveLastRoom();
+    sendHello();
+    if(!hostConn||!hostConn.open)startGuestPeer(false);
+    if(!conferenceJoined&&state)startJitsi(state.server);
+  },15000);
+}
 function onConferenceJoined(){
   if(!me)return;
-  if(returningToLast&&me.role==="guest"&&!guestGotState){
-    clearTimeout(returnTimer);
-    returnTimer=setTimeout(()=>{
-      if(me&&me.role==="guest"&&!guestGotState){
-        clearLastRoom();suppressSaveLast=true;
-        toast("房間已結束或主持人不在，即將回到首頁");
-        setTimeout(()=>leaveRoom(),1800);
-      }
-    },12000);
-  }
+  if(me.role==="guest"&&!guestGotState)startReturnRetry();
   if(me.role==="host"){
     setSync("ok","主持人");
     setTimeout(()=>broadcast(),500);
@@ -2346,15 +2365,14 @@ let guestEntered=true,guestWaitTimer=null;
 function guestOnData(data,via){
   if(data.type==="welcome"||data.type==="state"){
     clockOffset=(data.hostNow||Date.now())-Date.now();
-    guestGotState=true;clearInterval(helloTimer);
-    returningToLast=false;clearTimeout(returnTimer);
+    guestGotState=true;everSynced=true;clearInterval(helloTimer);
+    returningToLast=false;clearTimeout(returnTimer);clearInterval(returnRetryTimer);
     applyRemoteState(data.state);
     setSync("ok","已同步");
   }else if(data.type==="auxPrompt"){
     if(data.targetDevice===deviceId&&!auxMode&&!auxPromptOpen)showAuxPrompt(data.canReplace!==false);
   }else if(data.type==="replaceNotice"){
     if(data.targetDevice===deviceId){
-      suppressSaveLast=true;
       toast("你已被另一台裝置取代，即將離開房間");
       setTimeout(()=>leaveRoom(),1200);
     }
@@ -2366,10 +2384,21 @@ function guestOnData(data,via){
     receiveChat(data.msg);
   }else if(data.type==="reject"){
     if(data.targetSeat!==undefined&&(data.targetSeat!==me.seat||data.targetName!==me.name))return;
-    // seat taken by another device: the 回到剛剛的房間 record is stale
-    clearLastRoom();suppressSaveLast=true;
-    toast((data.reason||"座位已被別人坐了")+"，即將回到首頁");
-    setTimeout(()=>leaveRoom(),2600);
+    /* Do NOT kick back to the home page and do NOT clear the last-room
+       record. A reject can be stale (host still flags our own seat online,
+       a broadcast meant for another device with the same seat+name, host
+       state not yet refreshed after a server switch). Stay in the room,
+       keep retrying hello (it succeeds once the host state catches up or
+       the seat frees), and let the user leave manually to change seats. */
+    saveLastRoom();
+    if(everSynced){
+      setSync("wait","重連中…留在房間裡自動重試");
+      toast("連線同步中，留在房間裡自動重連");
+    }else{
+      setSync("wait",(data.reason||"座位已被別人坐了"));
+      toast((data.reason||"座位已被別人坐了")+"；留在房間裡自動重試，或按離開換座位");
+    }
+    startHelloRetry();startReturnRetry();
   }
 }
 function startGuestPeer(firstTry){
@@ -2488,11 +2517,18 @@ window.addEventListener("pageshow",()=>{if(me)recoverOnForeground();});
 window.addEventListener("focus",()=>{if(me&&document.visibilityState==="visible")recoverOnForeground();});
 window.addEventListener("popstate",()=>{
   if(!me)return;
-  /* Browser Back leaves to the home page; clear the refresh marker
-     first so the home page does not auto-rejoin. */
-  try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
+  /* Back button / edge-swipe / exiting fullscreen on Android must NOT
+     eject the user from the room to the home page (that looked like a
+     crash, and the room code was then forgotten). Stay in the room,
+     re-push the history entry, and point at the 離開 button. */
   saveLastRoom();
-  location.replace(location.pathname+location.search);
+  try{history.pushState({wmRoom:1},"",location.href);}catch(e){}
+  if(Date.now()-lastFullscreenExitAt>1500)
+    toast("還在房間裡；要離開請按「離開」按鈕");
+});
+window.addEventListener("beforeunload",()=>{if(me)saveLastRoom();});
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState==="hidden"&&me)saveLastRoom();
 });
 /* keepalive ping so idle connections are less likely to be dropped */
 setInterval(()=>{
