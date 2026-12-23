@@ -377,9 +377,11 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
     box-shadow:0 -12px 40px #000c;
     padding:10px;grid-template-columns:1fr 1fr 1fr;gap:8px}
   /* 計時/座位/控制 panel: fixed overlay over the lower video, same as
-     desktop; opening/closing it does not resize the video stage at all */
+     desktop; opening/closing it does not resize the video stage at all.
+     Height is capped so at least one full tile row stays visible above
+     it (the last row 9/10 or 11/12 can scroll up clear of the panel). */
   #sidebar{position:fixed;left:0;right:0;bottom:var(--barH);z-index:20;
-    width:auto;margin:0;max-height:min(72dvh,calc(100dvh - var(--barH) - 8px));
+    width:auto;margin:0;max-height:min(60dvh,calc(100dvh - var(--barH) - 262px));
     transform:translateY(115%);visibility:hidden;display:flex;
     border-radius:18px 18px 0 0;box-shadow:none}
   #sidebar.open{transform:translateY(0);visibility:visible;box-shadow:0 -12px 40px #000c}
@@ -1109,6 +1111,15 @@ $("copyCodeTop").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyCodeBtn").onclick=()=>copyText(me.code,"房間碼已複製："+me.code);
 $("copyLinkBtn").onclick=()=>copyText(inviteLink(),"邀請連結已複製，傳給朋友就能加入");
 
+/* phone portrait: opening the menu/panel auto-scrolls the video so the
+   last row (9/10 or 11/12) shows fully above the overlay */
+function revealLastRowPortrait(){
+  if(typeof portraitMQ==="undefined"||!portraitMQ.matches)return;
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{
+    const stage=$("videoStage");
+    if(stage)stage.scrollTop=stage.scrollHeight;
+  }));
+}
 /* bottom button row: 計時/座位/控制 panels rise from bottom (tap again to close) */
 document.querySelectorAll("[data-tab]").forEach(b=>{
   b.onclick=()=>{
@@ -1119,7 +1130,8 @@ document.querySelectorAll("[data-tab]").forEach(b=>{
     if(already){sb.classList.remove("open");}
     else{b.classList.add("on");sb.classList.add("open");
       if(typeof closeMoreMenuSilent==="function")closeMoreMenuSilent(); // menu+panel never stack
-      // panel is an overlay: video stage size/tiles/scroll stay untouched
+      // panel is an overlay; tiles keep full size, last row scrolls clear of it
+      revealLastRowPortrait();
     }
     if(me)requestAnimationFrame(()=>renderVideo());
   };
@@ -1168,7 +1180,9 @@ $("menuBtn").onclick=e=>{
     document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("on"));}
   $("menuBtn").classList.toggle("on",open);
   $("menuBtn").setAttribute("aria-expanded",open?"true":"false");
-  // menu is an overlay: video stage size/tiles/scroll stay untouched
+  // menu is an overlay; tiles keep full size, last row scrolls clear of it
+  if(me)requestAnimationFrame(()=>renderVideo());
+  if(open)revealLastRowPortrait();
 };
 document.addEventListener("click",e=>{
   if(!$("moreMenu").classList.contains("open"))return;
@@ -1639,9 +1653,22 @@ function layoutGrid(tiles,shareTile){
   grid.style.gridTemplateColumns="repeat("+sub+","+((tileW-gap)/2)+"px)";
   grid.style.gridTemplateRows=rowDefs.join(" ");
   if(scrollLayout){
-    const totalH=pad+rowDefs.reduce((a,r)=>a+parseFloat(r),0)+gap*Math.max(0,rowDefs.length-1);
+    /* phone portrait with the menu/panel overlay open: add scroll room
+       below the last row equal to the overlay height, so the last row
+       (9/10 or 11/12) can scroll up and sit fully above the menu/panel
+       instead of hiding behind it. Tiles keep their full 2-col size. */
+    let overlayH=0;
+    if(phonePortrait){
+      const menu=$("moreMenu"),sb=$("sidebar");
+      if(menu&&menu.classList.contains("open"))overlayH=menu.offsetHeight||0;
+      else if(sb&&sb.classList.contains("open"))overlayH=sb.offsetHeight||0;
+    }
+    const padBottom=overlayH?overlayH+8:6;
+    grid.style.paddingBottom=phonePortrait?padBottom+"px":"";
+    const totalH=pad+(phonePortrait?Math.max(0,padBottom-6):0)
+      +rowDefs.reduce((a,r)=>a+parseFloat(r),0)+gap*Math.max(0,rowDefs.length-1);
     grid.style.height=Math.max(totalH,H)+"px"; // taller than stage = swipe to scroll
-  }else grid.style.height="";
+  }else{grid.style.height="";grid.style.paddingBottom="";}
   let row=1;
   if(shareTile&&shareTile.el){shareTile.el.style.gridColumn="1 / -1";shareTile.el.style.gridRow=row++;}
   if(phonePortrait){
