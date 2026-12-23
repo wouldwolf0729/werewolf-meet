@@ -532,7 +532,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <select id="joinSeat"></select>
       <button class="blue big-btn" id="joinBtn" type="button">加入房間</button>
       <button class="big-btn" id="spectateBtn" type="button" style="margin-top:10px">👀 觀戰加入（不占座位）</button>
-      <div class="hint" style="text-align:center">觀戰不用選座位：不開鏡頭、不能發言，可以看畫面和聊天。</div>
+      <div class="hint" style="text-align:center">觀戰不用選座位：不開鏡頭、不占座位，可以看畫面、聊天，按麥克風可以發言（預設關麥）。</div>
       <div class="err" id="joinErr"></div>
     </div>
   </div>
@@ -540,7 +540,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
     <b>怎麼玩：</b>主持人建立房間後，把邀請連結或房間碼傳給朋友；每個人選自己的號碼加入，畫面上會顯示「號碼｜暱稱」。<br>
     <b>主持人注意：</b>你的頁面要保持開啟，發言計時、座位和天黑／天亮才會同步給大家；切換 App 回來會自動重新連線。<br>
     <b>進房後：</b>麥克風預設是關閉的，輪到你發言再自己打開；鏡頭預設開啟。<br>
-    <b>觀戰：</b>填房間碼後按「👀 觀戰加入」，不占座位、不開鏡頭、不能發言，可以看和聊天。
+    <b>觀戰：</b>填房間碼後按「👀 觀戰加入」，不占座位、不開鏡頭，可以看、聊天，按麥克風可以發言（預設關麥）。
   </div>
 </div>
 
@@ -1167,7 +1167,7 @@ $("spectateBtn").onclick=()=>{
   guestGotState=false;
   enterRoom();
   startGuestPeer(true);
-  toast("觀戰加入：不占座位、不能發言，可以看和聊天");
+  toast("觀戰加入：不占座位、不開鏡頭，按麥克風可以發言");
 };
 
 /* ---------------- room entry ---------------- */
@@ -1195,7 +1195,7 @@ function updateControlUI(){
   $("controlGuestNote").classList.toggle("hidden",ctl);
   $("swapSeatBtn").classList.toggle("hidden",isSpectator());
   $("seatHint").textContent=isSpectator()
-    ?"你是觀戰：不占座位、不能發言，可以看畫面和聊天。黃框是目前發言者。"
+    ?"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言（預設關麥），也可以聊天。黃框是目前發言者。"
     :ctl
     ?"自己換位按上面「換座位」；調別人按該列「調座位」（空位移動、有人交換）。"+(isMainHost()?"設／取消共同主持、移交主持人按該列按鈕。":"")+"黃框是目前發言者。"
     :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；黃框是目前發言者。";
@@ -1623,9 +1623,9 @@ setInterval(()=>{if(me&&conferenceJoined)tuneLatency();},5000);
 try{if(navigator.connection&&navigator.connection.addEventListener)
   navigator.connection.addEventListener("change",()=>applyReceiverConstraints());}catch(e){}
 function publishMediaState(){
-  if(!me||!state||isSpectator())return;
+  if(!me||!state)return;
   const key=mediaKey(me.seat,me.name);
-  const val={camOff:localCamOff||auxMode==="mic",micOff:audioMuted||auxMode==="cam"};
+  const val={camOff:isSpectator()?true:(localCamOff||auxMode==="mic"),micOff:audioMuted||auxMode==="cam"};
   if(isMainHost()){
     normalizeState(state);
     const old=state.media[key]&&Object.assign({},state.media[key]);
@@ -2117,6 +2117,13 @@ function updateTalkingUI(){
     el.classList.toggle("speaking",
       isTalking(seat,name,now)&&!seatDead(seat,name)&&el.dataset.empty!=="1");
   });
+  // spectators have no tile: show talking in the spectator list instead
+  document.querySelectorAll("[data-spec-name]").forEach(el=>{
+    const name=el.dataset.specName,talking=isTalking(-1,name,now);
+    el.classList.toggle("speaking",talking);
+    const lab=el.querySelector(".spec-talk");
+    if(lab)lab.textContent=talking?"・🎤 講話中":"";
+  });
 }
 function startTalkPolling(){
   if(talkTimer)return;
@@ -2253,7 +2260,9 @@ function videoFailed(domain,gen){
 }
 let localMediaPromise=null;
 function createLocalMedia(){
-  if(isSpectator()){audioMuted=true;localCamOff=true;return Promise.resolve();}
+  // spectator: no camera, mic track created lazily on first mic press
+  // (default muted, no permission prompt on join); keep mic state on rejoin
+  if(isSpectator()){localCamOff=true;return Promise.resolve();}
   if(localTracks.audio||localTracks.video)return Promise.resolve();
   /* Share one in-flight request: if the join watchdog fails over to
      the backup server while the camera/mic prompt is still pending,
@@ -2804,7 +2813,7 @@ function setRawEnabled(t,on){
   try{const raw=t&&t.getTrack&&t.getTrack();if(raw)raw.enabled=!!on;}catch(e){}
 }
 async function recreateTrack(kind){
-  if(isSpectator())throw new Error("spectator has no camera/mic");
+  if(isSpectator()&&kind!=="audio")throw new Error("spectator has no camera"); // spectator: mic only, no camera
   // only used when the old track is truly gone/ended, or quality changes;
   // normal on/off keeps the existing track so permission is not re-asked
   const opts=kind==="video"
@@ -2831,7 +2840,7 @@ async function recreateTrack(kind){
   return nt;
 }
 async function toggleMic(){
-  if(isSpectator()){toast("觀戰不能發言，只能看和聊天");return;}
+  if(isSpectator())localCamOff=true; // spectator speaks by mic only, never camera
   if(auxMode==="cam"){toast("這台是副裝置（只用鏡頭），麥克風強制靜音");return;}
   enforceAuxExclusive();
   if(audioMuted&&auxExclusive.mic){toast("副裝置只用麥克風，這台麥克風不能開，副裝置離開後才能開");return;}
@@ -2852,7 +2861,7 @@ async function toggleMic(){
   }finally{micBusy=false;syncLocalTile();}
 }
 async function toggleCamera(){
-  if(isSpectator()){toast("觀戰不開鏡頭，只能看和聊天");return;}
+  if(isSpectator()){toast("觀戰不開鏡頭，按麥克風可以發言");return;}
   if(auxMode==="mic"){toast("這台是副裝置（只用麥克風），不開鏡頭");return;}
   enforceAuxExclusive();
   if(localCamOff&&auxExclusive.cam){toast("副裝置只用鏡頭，這台鏡頭不能開，副裝置離開後才能開");return;}
@@ -3290,7 +3299,7 @@ function recSyncAudioSources(){
     try{raw=jitsiTrack.getTrack&&jitsiTrack.getTrack();}catch(e){}
     if(raw&&raw.readyState!=="ended"&&raw.enabled)want.set(key,raw);
   };
-  if(!audioMuted&&auxMode!=="cam"&&!isSpectator())
+  if(!audioMuted&&auxMode!=="cam")
     addRaw("local",localTracks.audio);
   participants.forEach(p=>{
     if(p.isLocal||p.kind!=="camera"||p.audioMuted)return;
@@ -4075,7 +4084,7 @@ function hostOnData(conn,data,via){
   }else if(data.type==="mediaState"){
     let seat=+data.seat;const name=String(data.name||"").slice(0,16);
     const curM=personSeatByName(name);if(curM!==null)seat=curM;
-    if(name&&seat>=0&&seat<=state.mode){
+    if(name&&seat>=-1&&seat<=state.mode){
       if(data.deviceId)state.deviceMedia[String(data.deviceId)]=
         {seat:seat,name:name,camOff:!!data.camOff,micOff:!!data.micOff};
       else state.media[mediaKey(seat,name)]={camOff:!!data.camOff,micOff:!!data.micOff};
@@ -4357,19 +4366,24 @@ function renderAll(){
 }
 function mergedSpectators(){
   const out=[],seen=new Set();
-  const add=(name,deviceId,online,main,coHost)=>{
+  const add=(name,deviceId,online,main,coHost,micOff)=>{
     if(!name||online===false)return;
     const key=deviceId?("d:"+deviceId):("n:"+name);
     if(seen.has(key)){
       const e=out.find(x=>(x.deviceId?("d:"+x.deviceId):("n:"+x.name))===key);
-      if(e){if(main)e.main=true;if(coHost)e.coHost=true;}
+      if(e){if(main)e.main=true;if(coHost)e.coHost=true;
+        if(micOff===false)e.micOff=false;}
       return;}
     seen.add(key);
-    out.push({name:name,deviceId:deviceId||"",online:true,main:!!main,coHost:!!coHost});
+    out.push({name:name,deviceId:deviceId||"",online:true,main:!!main,coHost:!!coHost,
+      micOff:micOff!==false});
   };
-  if(state)(state.spectators||[]).forEach(x=>add(x.name,x.deviceId,x.online,x.main,x.coHost));
-  participants.forEach(p=>{if(p.kind==="camera"&&p.seat===-1&&!p.placeholder)add(p.name,"",true);});
-  if(isSpectator())add(me.name,deviceId,true);
+  if(state)(state.spectators||[]).forEach(x=>{
+    const m=state.media?state.media[mediaKey(-1,x.name)]:null;
+    add(x.name,x.deviceId,x.online,x.main,x.coHost,m?m.micOff:true);});
+  participants.forEach(p=>{if(p.kind==="camera"&&p.seat===-1&&!p.placeholder)
+    add(p.name,"",true,false,false,p.audioMuted);});
+  if(isSpectator())add(me.name,deviceId,true,false,false,audioMuted);
   return out;
 }
 function renderSeats(){
@@ -4460,15 +4474,23 @@ function renderSeats(){
   sdiv.className="seat";sdiv.style.gridColumn="1 / -1";
   sdiv.innerHTML='<div class="seat-top"><div class="badge">👀</div>'+
     '<div class="seat-name">觀戰（'+specs.length+' 人）</div></div>'+
-    '<div class="seat-status">'+(specs.length?specs.map(x=>esc(x.name)).join("、"):"目前沒有觀戰")+'・不占座位、不能發言</div>';
+    '<div class="seat-status">'+(specs.length?specs.map(x=>esc(x.name)).join("、"):"目前沒有觀戰")+'・不占座位、不開鏡頭、可開麥發言</div>';
   grid.appendChild(sdiv);
-  if(canControl())specs.forEach(x=>{
+  specs.forEach(x=>{
     const row=document.createElement("div");
-    row.className="seat";row.style.gridColumn="1 / -1";
+    row.className="seat"+(isTalking(-1,x.name)?" speaking":"");
+    row.style.gridColumn="1 / -1";row.dataset.specName=x.name;
     row.innerHTML='<div class="seat-top"><div class="badge">👀</div>'+
       '<div class="seat-name">'+esc(x.name)+'</div></div>'+
-      '<div class="seat-status">'+(x.main?"主主持（觀戰身分主持）":x.coHost?"共同主持（觀戰身分）":"觀戰中")+'</div>';
+      '<div class="seat-status">'+(x.main?"主主持（觀戰身分主持）":x.coHost?"共同主持（觀戰身分）":"觀戰中")+
+      (x.micOff?"・🔇 麥克風關":"・🎤 麥克風開")+
+      '<span class="spec-talk">'+(isTalking(-1,x.name)?"・🎤 講話中":"")+'</span></div>';
     const btns=document.createElement("div");btns.className="seat-btns";
+    if(canControl()&&!(me.seat===-1&&me.name===x.name)){
+      const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
+      mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:-1,name:x.name});};
+      btns.appendChild(mu);
+    }
     if(isMainHost()&&!x.main&&!(me.seat===-1&&me.name===x.name)){
       const co=document.createElement("button");co.type="button";
       co.textContent=x.coHost?"取消共同主持":"設共同主持";
@@ -4478,12 +4500,14 @@ function renderSeats(){
       tr.onclick=e=>{e.stopPropagation();openTransfer(-1,x.name);};
       btns.appendChild(tr);
     }
-    if(!x.main&&!x.coHost){
+    if(canControl()&&!x.main&&!x.coHost){
       const kb=document.createElement("button");kb.type="button";kb.textContent="踢出觀戰";
       kb.onclick=e=>{e.stopPropagation();controlAction("kickSpectator",{deviceId:x.deviceId||"",name:x.name});};
       btns.appendChild(kb);
     }
-    row.appendChild(btns);grid.appendChild(row);
+    if(btns.children.length)row.appendChild(btns);
+    if(!(me&&me.seat===-1&&me.name===x.name))row.appendChild(volumeRow(x.name));
+    grid.appendChild(row);
   });
   $("seatCount").textContent="（"+occupied+" / "+state.mode+" 人）";
   const reviveBtn=$("reviveAllBtn");
