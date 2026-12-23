@@ -3721,20 +3721,21 @@ function recDrawFrame(){
     // 12p host/1/2/3/4, 5-8 under 1-4, 9-12 under 5-8;
     // 10p host/1/2/3, 4/5/6/7, 8/9/10 centered. The whole seat grid
     // sits in the CENTER of the recording (equal margins left/right
-    // and top/bottom below the timer bar), tiles as large as that
+    // and top/bottom of the whole frame, user video 2026-12-23:
+    // grid was too high, must be central), tiles as large as that
     // allows at a desktop-like 4:3 shape; video inside is
     // cover-cropped, never distorted.
     const rowCounts=mode>10?[5,4,4]:[4,4,Math.max(0,normal.length-8)];
     const rows=rowCounts.length;
     const availW=W-pad*2,availH=H-barH-pad*2;
-    const aspect=4/3;
+    const aspect=mode>10?4/3:8/5; // both fit centered in the frame
     const tw=Math.min((availW-gap*(cols-1))/cols,
       ((availH-gap*(rows-1))/rows)*aspect);
     const th=tw/aspect;
     const gridW=cols*tw+(cols-1)*gap;
     const gridH=rows*th+(rows-1)*gap;
     const left=(W-gridW)/2;                    // centered horizontally
-    const top=barH+(H-barH-gridH)/2;           // centered vertically
+    const top=Math.max(barH+pad,(H-gridH)/2);  // centered in the whole frame
     let recIdx=0;
     rowCounts.forEach((rowCount,row)=>{
       const offset=mode>10?(row===0?0:1):(cols-rowCount)/2;
