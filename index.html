@@ -684,10 +684,10 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
 <div id="auxPrompt" class="hidden">
     <div class="box">
       <div class="q">這個座位已經有一台裝置了</div>
-      <div class="sub">同暱稱、同座位已經在房間裡。這台要當副裝置嗎？人數只算一人，畫面用有鏡頭的那台。</div>
+      <div class="sub">同暱稱、同座位已經在房間裡。這台要當副裝置嗎？人數只算一人。選只用麥克風，主裝置的麥克風會自動關掉；選只用鏡頭，主裝置的鏡頭會自動關掉，避免回音和雙畫面。</div>
       <div class="col">
-        <button type="button" id="auxMicBtn" class="primary">副裝置：只用麥克風（不開鏡頭）</button>
-        <button type="button" id="auxCamBtn" class="blue">副裝置：只用鏡頭（麥克風靜音）</button>
+        <button type="button" id="auxMicBtn" class="primary">副裝置：只用麥克風（主裝置麥克風自動關）</button>
+        <button type="button" id="auxCamBtn" class="blue">副裝置：只用鏡頭（主裝置鏡頭自動關）</button>
         <button type="button" id="auxReplaceBtn">取代原裝置（原裝置離開）</button>
         <button type="button" id="auxCancelBtn" class="ghost">取消，離開房間</button>
       </div>
@@ -742,6 +742,12 @@ let everSynced=false, returnRetryTimer=null, lastFullscreenExitAt=0;
    auxMode: null=main device, "mic"=mic only (no camera), "cam"=camera only (mic forced muted) */
 const deviceId="d"+Date.now().toString(36)+Math.random().toString(36).slice(2,9);
 let auxMode=null, auxPromptOpen=false, prePromptMedia=null;
+/* aux mutual exclusion on THIS (main) device: an aux mic-only device
+   turns this device's mic off; an aux cam-only device turns this
+   device's camera off. While that aux device is present the main
+   device cannot turn it back on (echo / double picture); once the
+   aux device leaves, the main device can turn it on manually again. */
+let auxExclusive={mic:false,cam:false}, auxExclusiveBusy=false;
 const seenSyncIds=new Set();
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
@@ -860,6 +866,38 @@ function aggregateMedia(seat,name){
   if(!vals.length)return;
   state.media[mediaKey(seat,name)]={
     camOff:vals.every(v=>v.camOff), micOff:vals.every(v=>v.micOff)};
+}
+function myAuxPresence(){
+  const none={mic:false,cam:false};
+  if(!me||!state||auxMode||isSpectator())return none;
+  const list=(state.devices&&state.devices[deviceKey(me.seat,me.name)])||[];
+  const others=list.filter(d=>d&&d.id&&d.id!==deviceId&&d.online!==false);
+  return{mic:others.some(d=>d.aux==="mic"),cam:others.some(d=>d.aux==="cam")};
+}
+function enforceAuxExclusive(){
+  if(!me||!state||auxMode||isSpectator()||auxExclusiveBusy)return;
+  const now=myAuxPresence(),was=auxExclusive;
+  auxExclusive=now;
+  let changed=false;
+  if(now.mic&&!audioMuted){
+    audioMuted=true;
+    if(typeof localTracks!=="undefined")setRawEnabled(localTracks.audio,false);
+    changed=true;
+  }
+  if(now.cam&&!localCamOff){
+    localCamOff=true;
+    if(typeof localTracks!=="undefined")setRawEnabled(localTracks.video,false);
+    changed=true;
+  }
+  if(now.mic&&!was.mic)toast("副裝置只用麥克風，這台麥克風已自動關閉");
+  else if(now.cam&&!was.cam)toast("副裝置只用鏡頭，這台鏡頭已自動關閉");
+  else if(!now.mic&&was.mic)toast("副裝置已離開，這台麥克風可以再手動開啟");
+  else if(!now.cam&&was.cam)toast("副裝置已離開，這台鏡頭可以再手動開啟");
+  if(changed){
+    auxExclusiveBusy=true;
+    try{publishMediaState();syncLocalTile();updateToolbar();}
+    finally{auxExclusiveBusy=false;}
+  }
 }
 function isMainHost(){return !!me&&me.role==="host";}
 function isCoHost(){
@@ -1153,11 +1191,11 @@ function chooseAux(mode){
   if(mode==="mic"){
     auxMode="mic";localCamOff=true;audioMuted=true;
     setRawEnabled(localTracks.video,false);setRawEnabled(localTracks.audio,false);
-    toast("這台是副裝置：只用麥克風，輪到發言再開麥");
+    toast("這台是副裝置：只用麥克風，主裝置麥克風已自動關閉，輪到發言再開麥");
   }else if(mode==="cam"){
     auxMode="cam";localCamOff=false;audioMuted=true;
     setRawEnabled(localTracks.video,true);setRawEnabled(localTracks.audio,false);
-    toast("這台是副裝置：只用鏡頭，麥克風強制靜音");
+    toast("這台是副裝置：只用鏡頭，主裝置鏡頭已自動關閉，麥克風強制靜音");
   }else{ // replace original device
     auxMode=null;
     localCamOff=prePromptMedia?prePromptMedia.camOff:false;
@@ -1520,10 +1558,12 @@ function publishMediaState(){
   if(isMainHost()){
     normalizeState(state);
     const old=state.media[key]&&Object.assign({},state.media[key]);
+    const oldDev=state.deviceMedia[deviceId]&&Object.assign({},state.deviceMedia[deviceId]);
     state.deviceMedia[deviceId]={seat:me.seat,name:me.name,camOff:val.camOff,micOff:val.micOff};
     aggregateMedia(me.seat,me.name);
     const now=state.media[key];
-    if(!old||!now||old.camOff!==now.camOff||old.micOff!==now.micOff)hostChanged();
+    if(!old||!now||old.camOff!==now.camOff||old.micOff!==now.micOff||
+       !oldDev||oldDev.camOff!==val.camOff||oldDev.micOff!==val.micOff)hostChanged();
   }else{
     if(!state.media)state.media={};
     if(!auxMode)state.media[key]=val; // aux device must not hide the main device
@@ -2409,6 +2449,8 @@ async function recreateTrack(kind){
 async function toggleMic(){
   if(isSpectator()){toast("觀戰不能發言，只能看和聊天");return;}
   if(auxMode==="cam"){toast("這台是副裝置（只用鏡頭），麥克風強制靜音");return;}
+  enforceAuxExclusive();
+  if(audioMuted&&auxExclusive.mic){toast("副裝置只用麥克風，這台麥克風不能開，副裝置離開後才能開");return;}
   if(deadMuted||mySeatDead()){toast("已出局，麥克風自動靜音中，復活後才能開");return;}
   if(micBusy)return;micBusy=true;
   try{
@@ -2428,6 +2470,8 @@ async function toggleMic(){
 async function toggleCamera(){
   if(isSpectator()){toast("觀戰不開鏡頭，只能看和聊天");return;}
   if(auxMode==="mic"){toast("這台是副裝置（只用麥克風），不開鏡頭");return;}
+  enforceAuxExclusive();
+  if(localCamOff&&auxExclusive.cam){toast("副裝置只用鏡頭，這台鏡頭不能開，副裝置離開後才能開");return;}
   if(camBusy)return;camBusy=true;
   try{
     const t=localTracks.video;
@@ -3520,6 +3564,7 @@ function speakerText(){
 function renderAll(){
   if(!me||!state)return;
   enforceDeadMute();
+  enforceAuxExclusive();
   $("roomMeta").textContent=state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+
     (isMainHost()?"（主主持）":isCoHost()?"（共同主持）":isSpectator()?"（觀戰）":"");
   $("speakerLabel").innerHTML=speakerText();
