@@ -623,7 +623,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
             <option value="jitsi.riot.im">伺服器一（預設）</option>
             <option value="fairmeeting.net">伺服器二（備用）</option>
           </select>
-          <div class="hint">不用被 1 小時限制綁住：房間約每 50 分鐘會自動切換到另一台視訊伺服器（全房一起切，座位和計時保留，畫面重新連接幾秒；正在分享畫面的人要重新分享）。</div>
+          <div class="hint">固定用預設這台（沒有 1 小時限制），不會自動切換、不用等畫面重連。只有畫面真的卡住時，主持人才自己手動切到另一台。</div>
           </div>
         </div>
         <label for="qualitySel">畫質（看別人＋自己的鏡頭）</label>
@@ -637,10 +637,10 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <label for="orientSel">📱 手機版畫面方向</label>
         <select id="orientSel">
           <option value="auto">自動（跟著手機轉，預設）</option>
-          <option value="portrait">直式畫面（2 欄大格＋選單）</option>
-          <option value="landscape">橫式畫面（3 欄＋底部一排）</option>
+          <option value="portrait">直式畫面（手機螢幕轉直＋2 欄大格）</option>
+          <option value="landscape">橫式畫面（手機螢幕轉橫＋3 欄）</option>
         </select>
-        <div class="hint">選直式或橫式後，就算手機拿反方向，畫面也維持你選的排版；選自動就跟著手機轉。設定會記住。</div>
+        <div class="hint">選「橫式」手機螢幕會真的轉成橫的（會進全螢幕才能轉），選「直式」轉成直的；選「自動」就解鎖、跟著手機轉。瀏覽器不支援自動轉時，請自己把手機轉過來，排版一樣會切。設定會記住。</div>
         <label for="masterVol">🔊 總音量（聽別人的聲音）</label>
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
         <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，去「座位」面板拉他那列的音量到 0。設定會記住。</div>
@@ -722,13 +722,12 @@ const $=id=>document.getElementById(id);
 /* Default is Element's free Jitsi (jitsi.riot.im): fairmeeting.net's own
    site says the free conference is fair-use for one hour, after which a
    donation request appears (and it may require login). Element publishes
-   no meeting-duration limit we could find, but no free public server
-   guarantees unlimited time either, so the host also rotates the whole
-   room to the other server every ~50 minutes (see checkServerRotation),
-   before any 1-hour cap can cut the room off. Seats/timer state lives
-   with the host and is re-broadcast, so the room continues. */
+   no meeting-duration limit we could find. Per user request there is
+   NO timed auto-rotation: the room stays on the default server the
+   whole session (no mid-game switch, no waiting for video to
+   reconnect). Switching is manual only (serverSel), plus failover if
+   a server cannot be joined at all. */
 const SERVERS=["jitsi.riot.im","fairmeeting.net"];
-const SERVER_ROTATE_MS=50*60*1000;
 let me=null;            // {role,name,seat,code,mode}
 let state=null;         // host authoritative / guest copy
 let peer=null, hostConn=null, guestConns={}; // host: seat->conn
@@ -1110,6 +1109,7 @@ function setSync(kind,text){
   $("syncText").textContent=text;
 }
 function leaveRoom(forget){
+  unlockScreenOrient(); // leaving: release landscape/portrait lock
   try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
   if(forget){try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}}
   else saveLastRoom(); // keep the record: home shows 回到剛剛的房間 + code
@@ -1288,18 +1288,63 @@ arrangeBottomBar();
 let orientResizeT=null;
 window.addEventListener("resize",()=>{clearTimeout(orientResizeT);
   orientResizeT=setTimeout(arrangeBottomBar,120);});
+/* real screen rotation: landscape/portrait lock the phone screen itself
+   (Chrome/Android needs fullscreen first); auto unlocks and follows the
+   phone. Layout forcing above stays as the fallback where lock is
+   unsupported (e.g. iPhone Safari). */
+let orientEnteredFullscreen=false;
+function orientSupported(){
+  return !!(window.screen&&screen.orientation&&
+    typeof screen.orientation.lock==="function");
+}
+function unlockScreenOrient(){
+  try{if(orientSupported()&&screen.orientation.unlock)
+    screen.orientation.unlock();}catch(e){}
+  if(orientEnteredFullscreen){
+    orientEnteredFullscreen=false;
+    const exit=document.exitFullscreen||document.webkitExitFullscreen;
+    if(fsElement()&&exit)Promise.resolve(exit.call(document)).catch(()=>{});
+  }
+}
+function orientFailToast(mode){
+  toast(mode==="landscape"
+    ?"這個瀏覽器不能自動把手機轉橫式，請把手機橫過來（排版已切橫式）"
+    :"這個瀏覽器不能自動把手機轉直式，請把手機直著拿（排版已切直式）");
+}
+async function lockScreenOrient(mode){
+  if(mode==="auto"){unlockScreenOrient();return true;}
+  if(!orientSupported()){orientFailToast(mode);return false;}
+  try{
+    if(!fsElement()){
+      const wrap=$("room");
+      const req=wrap.requestFullscreen||wrap.webkitRequestFullscreen;
+      if(!req)throw new Error("no fullscreen");
+      orientEnteredFullscreen=true;
+      await req.call(wrap); // lock only works in fullscreen
+    }
+    try{await screen.orientation.lock(mode);}
+    catch(e){ // fullscreen may settle a beat later: retry once
+      await new Promise(r=>setTimeout(r,350));
+      await screen.orientation.lock(mode);
+    }
+    return true;
+  }catch(e){orientFailToast(mode);return false;}
+}
 (function(){
   const sel=$("orientSel");if(!sel)return;
   sel.value=orientMode;
-  sel.onchange=()=>{
+  sel.onchange=async()=>{
     if(!["auto","portrait","landscape"].includes(sel.value))return;
     orientMode=sel.value;
     try{localStorage.setItem("werewolf-meet-orient",orientMode);}catch(e){}
     closeMoreMenuSilent();
     arrangeBottomBar();
     if(me)requestAnimationFrame(()=>renderVideo());
-    toast(orientMode==="auto"?"畫面方向：自動（跟著手機轉）":
-      orientMode==="portrait"?"畫面方向：直式畫面":"畫面方向：橫式畫面");
+    const ok=await lockScreenOrient(orientMode);
+    if(ok)toast(orientMode==="auto"?"畫面方向：自動（跟著手機轉）":
+      orientMode==="portrait"?"畫面方向：直式（手機螢幕轉直）":
+      "畫面方向：橫式（手機螢幕轉橫）");
+    if(me)requestAnimationFrame(()=>renderVideo());
   };
 })();
 
@@ -2051,21 +2096,16 @@ async function teardownVideo(disposeLocal){
 }
 function videoFailed(domain,gen){
   if(gen!==videoGen||currentServer!==domain)return;
+  /* fixed server per user request: never auto-switch to the other
+     server; retry the SAME server, manual switch stays in 控制 */
   failedServers[domain]=true;
-  const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
-  if(other){
-    toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
-    if(me.role==="host"){state.server=other;state.serverSince=Date.now();hostChanged();}
-    startJitsi(other);
-  }else{
-    $("videoMsgText").innerHTML="兩台視訊伺服器都連不上，8 秒後自動重試…<br>也可以檢查網路後重新整理頁面。";
-    $("videoMsg").classList.remove("hidden");
-    setTimeout(()=>{
-      if(gen!==videoGen||!me||conferenceJoined)return;
-      failedServers={};
-      startJitsi((state&&state.server)||SERVERS[0]);
-    },8000);
-  }
+  $("videoMsgText").innerHTML="視訊伺服器連不上，8 秒後用同一台自動重試…<br>也可以檢查網路後重新整理頁面。";
+  $("videoMsg").classList.remove("hidden");
+  setTimeout(()=>{
+    if(gen!==videoGen||!me||conferenceJoined)return;
+    failedServers={};
+    startJitsi(domain);
+  },8000);
 }
 let localMediaPromise=null;
 function createLocalMedia(){
@@ -2507,6 +2547,8 @@ $("stageFullBtn").onclick=toggleFullscreen;
 function onFullscreenChange(){
   if(!document.fullscreenElement&&!document.webkitFullscreenElement)
     lastFullscreenExitAt=Date.now();
+  else if(orientMode!=="auto"&&orientSupported())
+    screen.orientation.lock(orientMode).catch(()=>{});
   syncFullBtns();
   if(!me)return;
   [60,350,900].forEach(ms=>setTimeout(()=>{if(!me)return;renderVideo();replayAllMedia();},ms));
@@ -3419,7 +3461,6 @@ async function recoverOnForeground(){
     [400,1200].forEach(ms=>setTimeout(()=>{if(!me)return;syncFullBtns();renderVideo();replayAllMedia();},ms));
     // conference dropped while backgrounded -> reconnect same room/seat;
     // onConferenceJoined re-sends hello (guest) / re-broadcasts (host)
-    checkServerRotation();
     if(!conferenceJoined&&state&&currentServer===state.server){
       if(!isMainHost())guestGotState=false;
       startJitsi(state.server);
@@ -3462,31 +3503,6 @@ document.addEventListener("visibilitychange",()=>{
 setInterval(()=>{
   if(me&&conferenceJoined)sendSync({type:"ping"});
 },20000);
-/* No 1-hour cutoff: every ~50 minutes the main host rotates the WHOLE
-   room to the other free server before any fair-use hour can end the
-   conference. The new server is broadcast on the old channel first
-   (guests follow via applyRemoteState; anyone who missed it follows on
-   the next state sync), seats/timer/night state stay with the host and
-   are re-broadcast, so the room continues. Screen share does not carry
-   over a server switch and must be shared again. */
-function checkServerRotation(){
-  if(!me||!state||!isMainHost())return;
-  if(!SERVERS.includes(state.server))state.server=SERVERS[0];
-  if(typeof state.serverSince!=="number"||!state.serverSince){
-    state.serverSince=Date.now();saveHostRoom();return;
-  }
-  if(Date.now()-state.serverSince<SERVER_ROTATE_MS)return;
-  const other=SERVERS.find(sv=>sv!==state.server);
-  if(!other)return;
-  state.server=other;state.serverSince=Date.now();
-  delete failedServers[other];
-  hostChanged(); // broadcast new server to everyone before leaving the old one
-  toast("自動切換視訊伺服器，重新連接中（座位和計時保留）");
-  setTimeout(()=>{
-    if(me&&isMainHost()&&state&&state.server===other)startJitsi(other);
-  },1200);
-}
-setInterval(checkServerRotation,30000);
 window.addEventListener("online",()=>{
   if(!me)return;
   if(state&&!conferenceJoined)startJitsi(state.server);
