@@ -355,7 +355,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 .identity-row{display:flex;gap:8px;align-items:center;margin-top:8px}
 .identity-row .who{flex:0 0 86px;font-weight:800;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .identity-row input{flex:1;min-width:0;padding:9px 10px}
-.identity-row button{flex:0 0 auto;padding:10px 12px;font-weight:800}
+.identity-row button{flex:0 0 52px;padding:10px 0;font-weight:900;font-size:18px}
 .identity-row .st{flex:0 0 52px;font-size:12px;color:var(--muted);text-align:center}
 #identityPrompt{position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.72);
   display:flex;align-items:center;justify-content:center;padding:20px}
@@ -719,11 +719,11 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           </div>
         </div>
         <div id="identityWrap" class="hidden">
-          <label>🃏 身份牌（只有坐主持位的人看得到輸入）</label>
-          <div class="hint" style="margin-top:0">先把每個號碼的身份打好，再按「幾號看牌」一個一個給，或同時給全部／剩餘玩家。身份只私下送給該號玩家（跳出身份卡＋私訊到聊天室給本人看），不會出現在共同聊天室，其他人看不到。共同主持和一般玩家不能輸入或控制身份。</div>
+          <label>🃏 身份區（只有主持位看得到）</label>
+          <div class="hint" style="margin-top:0">先輸入每位玩家的身份，再按數字按鈕（1～10／12）私訊該玩家領身份；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。</div>
           <div class="btn-row" style="margin-top:10px">
-            <button type="button" id="identityAllBtn" class="primary">玩家同時看牌</button>
-            <button type="button" id="identityRestBtn" class="blue">剩餘玩家同時看牌</button>
+            <button type="button" id="identityAllBtn" class="primary">同時領身份</button>
+            <button type="button" id="identityRestBtn" class="blue">剩餘的人領身份</button>
             <button type="button" id="identityClearBtn" class="ghost">清除全部</button>
           </div>
           <div id="identityRows"></div>
@@ -3937,7 +3937,8 @@ function renderIdentityPanel(){
       inp.setAttribute("aria-label",n+"號身份");
       inp.oninput=()=>{identityCards[n]=inp.value;saveIdentityStore();};
       const btn=document.createElement("button");btn.type="button";
-      btn.textContent=n+"號看牌";
+      btn.textContent=n;btn.title="私訊"+n+"號領身份";
+      btn.setAttribute("aria-label","私訊"+n+"號領身份");
       btn.onclick=()=>revealIdentity(n,false);
       const st=document.createElement("div");st.className="st";
       st.dataset.identityStatus=n;
@@ -3951,12 +3952,12 @@ function renderIdentityPanel(){
     const st=rows.querySelector('[data-identity-status="'+n+'"]');
     const occ=merged[n];if(occ)occCount++;
     if(identitySent[n])sentCount++;
-    if(st)st.textContent=identityAcked[n]?"✅ 已看":
-      identitySent[n]?"已送出":occ?"未看":"";
+    if(st)st.textContent=identityAcked[n]?"✅ 已領":
+      identitySent[n]?"已送出":occ?"未領":"";
   }
   const el=$("identityStatus");
   if(el)el.textContent="已送出 "+sentCount+" / "+occCount+" 位入座玩家；"+
-    "「剩餘玩家同時看牌」只給還沒送出的玩家。身份輸入只存在主持位這台裝置。";
+    "「剩餘的人領身份」只給還沒領的人。身份輸入只存在主持位這台裝置。";
 }
 function revealIdentity(seat,quiet){
   if(!canIdentity())return false;
@@ -3984,7 +3985,7 @@ function revealIdentity(seat,quiet){
     return false;
   }
   identitySent[seat]=true;saveIdentityStore();renderIdentityPanel();
-  if(!quiet)toast("已私下給"+seat+"號｜"+occ.name+"看牌");
+  if(!quiet)toast("已私訊"+seat+"號｜"+occ.name+"領身份");
   return true;
 }
 function revealIdentities(remainingOnly){
@@ -3997,14 +3998,14 @@ function revealIdentities(remainingOnly){
     if(revealIdentity(n,true))sent++;else skip++;
   }
   renderIdentityPanel();
-  toast(sent?("已同時私下給 "+sent+" 位玩家看牌"+(skip?"，"+skip+" 位沒送出（沒輸入身份或連線中）":""))
+  toast(sent?("已私訊 "+sent+" 位玩家領身份"+(skip?"，"+skip+" 位沒送出（沒輸入身份或連線中）":""))
             :"沒有送出：請先輸入身份，確認玩家已入座");
 }
 $("identityAllBtn").onclick=()=>revealIdentities(false);
 $("identityRestBtn").onclick=()=>revealIdentities(true);
 $("identityClearBtn").onclick=()=>{
   if(!canIdentity())return;
-  if(!confirm("清除全部身份輸入和看牌紀錄？"))return;
+  if(!confirm("清除全部身份輸入和領身份紀錄？"))return;
   identityCards={};identitySent={};identityAcked={};identityRowsSig="";
   saveIdentityStore();renderIdentityPanel();toast("身份已清除");
 };
@@ -4035,7 +4036,7 @@ function handleIdentityAck(data){
   loadIdentityStore();
   identitySent[+data.seat]=true;identityAcked[+data.seat]=true;
   saveIdentityStore();renderIdentityPanel();
-  toast(data.seat+"號｜"+data.name+" 已看牌");
+  toast(data.seat+"號｜"+data.name+" 已領身份");
 }
 
 /* ---------------- recording （錄影） ----------------
