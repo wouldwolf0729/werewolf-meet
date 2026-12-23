@@ -89,7 +89,8 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 0 6px rgba(245,197,66,.9),0 0 16px 6px rgba(138,180,248,.65),inset 0 0 0 2px rgba(255,255,255,.85)}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
-  object-fit:cover!important;object-position:center;background:#101827}
+  object-fit:cover!important;object-position:center;background:#101827;
+  transform:translateZ(0);backface-visibility:hidden}
 .vtile.screen video{object-fit:contain!important;background:#000}
 .vtile.screen{border-color:rgba(245,197,66,.85)}
 .vtile.screen .name-pill{background:rgba(120,82,0,.88)}
@@ -1561,25 +1562,34 @@ function networkTier(){
 }
 /* pure plan, unit-tested: heights for stage (share), speaker, normal
    small tiles, and our own sending layer */
-function adaptivePlan(count,tier,mode){
+function adaptivePlan(count,tier,mode,touch){
   if(mode!=="auto"){const h=+mode;return{stage:h,speaker:h,normal:h,sender:h};}
   if(tier<=0)return{stage:480,speaker:360,normal:180,sender:360};
-  if(tier===1)return{stage:720,speaker:480,normal:count>8?180:360,sender:480};
+  if(tier===1)return{stage:720,speaker:480,normal:count>6?180:360,sender:480};
+  if(touch){/* phone/tablet: frame rate over sharpness. Small tiles
+     drop a layer earlier so 10-12 cameras stay smooth; the speaker
+     and shared screen stay clear. */
+    return{stage:720,speaker:count<=4?720:480,
+      normal:count<=3?480:(count<=6?360:180),sender:count>6?480:720};
+  }
   return{stage:720,speaker:count<=6?720:480,
     normal:count<=4?480:(count<=8?360:180),sender:count>8?480:720};
+}
+function touchLike(){
+  try{return window.matchMedia("(pointer:coarse)").matches;}catch(e){return false;}
 }
 function sourceNameOf(p){
   try{const n=p.videoTrack&&p.videoTrack.getSourceName&&p.videoTrack.getSourceName();
     if(n)return n;}catch(e){}
   return p.id+"-v0";
 }
-let receiverTimer=null;
+let receiverTimer=null,lastReceiverKey="",lastSenderH=0;
 function applyReceiverConstraints(){
   clearTimeout(receiverTimer);
   receiverTimer=setTimeout(()=>{
     const conf=jitsiConference;if(!conf||!conferenceJoined)return;
     const remote=[...participants.values()].filter(x=>!x.isLocal&&x.videoTrack);
-    const plan=adaptivePlan(remote.length,networkTier(),qualityMode);
+    const plan=adaptivePlan(remote.length,networkTier(),qualityMode,touchLike());
     const selected=remote.map(sourceNameOf);
     const screenP=remote.find(x=>x.kind==="screen")||null;
     const timerSeat=(state&&typeof state.speaker==="number")?state.speaker:null;
@@ -1592,20 +1602,28 @@ function applyReceiverConstraints(){
       const h=x===screenP?plan.stage:(x===speakerP?plan.speaker:plan.normal);
       constraints[sourceNameOf(x)]={maxHeight:h};
     });
-    try{
-      if(conf.setReceiverConstraints)conf.setReceiverConstraints({
-        /* every fixed seat tile stays visible, but ask for exactly the
-           tiles on screen (not a blanket 20) so the bridge spends its
-           bandwidth budget on the speaker instead of spare layers */
-        lastN:Math.max(1,selected.length),selectedSources:selected,
-        onStageSources:onStage,
-        defaultConstraints:{maxHeight:plan.normal},constraints:constraints});
-      else if(conf.setReceiverVideoConstraint)conf.setReceiverVideoConstraint(plan.normal);
-    }catch(e){}
-    try{if(conf.setSenderVideoConstraint){
-      const r=conf.setSenderVideoConstraint(plan.sender);
-      if(r&&r.catch)r.catch(()=>{});}}catch(e){}
-  },250);
+    const payload={
+      /* every fixed seat tile stays visible, but ask for exactly the
+         tiles on screen (not a blanket 20) so the bridge spends its
+         bandwidth budget on the speaker instead of spare layers */
+      lastN:Math.max(1,selected.length),selectedSources:selected,
+      onStageSources:onStage,
+      defaultConstraints:{maxHeight:plan.normal},constraints:constraints};
+    const key=JSON.stringify(payload);
+    if(key!==lastReceiverKey){
+      lastReceiverKey=key;
+      try{
+        if(conf.setReceiverConstraints)conf.setReceiverConstraints(payload);
+        else if(conf.setReceiverVideoConstraint)conf.setReceiverVideoConstraint(plan.normal);
+      }catch(e){lastReceiverKey="";}
+    }
+    if(plan.sender!==lastSenderH){
+      lastSenderH=plan.sender;
+      try{if(conf.setSenderVideoConstraint){
+        const r=conf.setSenderVideoConstraint(plan.sender);
+        if(r&&r.catch)r.catch(()=>{});}}catch(e){}
+    }
+  },60);
 }
 /* frozen-tile watchdog: a tile whose clock/frames stop advancing for
    about 1.4s (network stall / background freeze) is re-attached
@@ -1637,11 +1655,32 @@ setInterval(()=>{
     const advanced=v.currentTime>prev.t+0.02||
       (frames!==null&&prev.frames!==null&&frames>prev.frames);
     if(advanced){
-      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:prev.cool||0});
+      /* many dropped frames = decoding/network cannot keep up:
+         drop a layer before it turns into visible stutter */
+      try{
+        const q=v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality();
+        if(q&&prev.drop!==undefined&&frames!==null&&prev.frames!==null){
+          const dFrames=frames-prev.frames,dDrop=q.droppedVideoFrames-prev.drop;
+          if(dFrames>=30&&dDrop/dFrames>0.25&&qualityMode==="auto"&&
+             Date.now()>=poorQualityUntil){
+            poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
+          }
+        }
+        frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,
+          cool:prev.cool||0,drop:q?q.droppedVideoFrames:prev.drop});
+      }catch(e){
+        frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:prev.cool||0});
+      }
       return;
     }
     if(now-prev.since>=1400&&now>=(prev.cool||0)){
       attachVideo(p); // re-attach + play()
+      /* a real stall means the current layer is too heavy for this
+         network/device: drop quality for a while (smoothness first),
+         the 5s re-plan raises it again once the stall window passes */
+      if(qualityMode==="auto"&&Date.now()>=poorQualityUntil){
+        poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
+      }
       frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+8000});
     }
   });
@@ -1656,7 +1695,7 @@ function tuneLatency(){
     const pc=sess&&sess.peerconnection&&sess.peerconnection.peerconnection;
     if(!pc||!pc.getReceivers)return;
     const tier=networkTier();
-    const target=tier>=2?0:(tier===1?50:null); // ms; null = browser default
+    const target=tier>=2?(touchLike()?30:0):(tier===1?80:null); // ms; null = browser default
     pc.getReceivers().forEach(r=>{
       try{if("jitterBufferTarget" in r)r.jitterBufferTarget=target;}catch(e){}
       try{if("playoutDelayHint" in r)
@@ -1667,8 +1706,10 @@ function tuneLatency(){
         if(!sd.track)return;
         const params=sd.getParameters();
         if(sd.track.kind==="video")params.degradationPreference="maintain-framerate";
-        if(params.encodings&&params.encodings[0])
+        if(params.encodings&&params.encodings[0]){
           params.encodings[0].priority=sd.track.kind==="audio"?"high":"low";
+          if(sd.track.kind==="video")params.encodings[0].maxFramerate=30;
+        }
         const pr=sd.setParameters(params);if(pr&&pr.catch)pr.catch(()=>{});
       }catch(e){}
     });
@@ -2560,6 +2601,7 @@ async function startJitsi(domain){
            videoQuality:{codecPreferenceOrder:["VP8","VP9","H264"],
              maxBitratesVideo:{low:120000,standard:500000,high:1500000}}}});
       jitsiConference=conf;
+      lastReceiverKey="";lastSenderH=0;
       wireConference(conf,domain,gen,joinTimer);
       conf.setDisplayName(displayName(me.seat,me.name));
       Object.values(localTracks).forEach(t=>{try{conf.addTrack(t);}catch(e){}});
