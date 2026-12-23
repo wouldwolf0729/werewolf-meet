@@ -4090,7 +4090,7 @@ function renderIdentityPanel(){
   if(el)el.textContent="已送出 "+sentCount+" / "+occCount+" 位入座玩家；"+
     "「剩餘的人領身份」只給還沒領的人。身份輸入只存在主持位這台裝置。";
 }
-function revealIdentity(seat,quiet){
+function revealIdentity(seat,quiet,autoClose){
   if(!canIdentity())return false;
   loadIdentityStore();
   const occ=mergedSeats()[seat];
@@ -4098,7 +4098,7 @@ function revealIdentity(seat,quiet){
   if(!occ){if(!quiet)toast(seat+"號還沒有人坐");return false;}
   if(!identity){if(!quiet)toast("請先輸入"+seat+"號的身份");return false;}
   if(seat===me.seat&&occ.name===me.name){
-    showIdentityCard(seat,identity);
+    showIdentityCard(seat,identity,!!autoClose);
     identitySent[seat]=true;identityAcked[seat]=true;
     saveIdentityStore();renderIdentityPanel();return true;
   }
@@ -4107,7 +4107,8 @@ function revealIdentity(seat,quiet){
     dm:true,silent:true,toSeat:seat,toName:occ.name,fromDevice:deviceId};
   const dmOk=sendDirectSync({type:"dmChat",msg:dmMsg},seat,occ.name);
   const cardOk=sendDirectSync({type:"identityCard",targetSeat:seat,
-    targetName:occ.name,identity:identity,fromSeat:me.seat,fromName:me.name},
+    targetName:occ.name,identity:identity,autoClose:!!autoClose,
+    fromSeat:me.seat,fromName:me.name},
     seat,occ.name);
   const ok=dmOk||cardOk;
   if(ok)receiveChat(dmMsg); // sender copy: 私訊給 N號｜暱稱
@@ -4126,7 +4127,7 @@ function revealIdentities(remainingOnly){
   for(let n=1;n<=state.mode;n++){
     if(!merged[n])continue;
     if(remainingOnly&&identitySent[n])continue;
-    if(revealIdentity(n,true))sent++;else skip++;
+    if(revealIdentity(n,true,true))sent++;else skip++;
   }
   renderIdentityPanel();
   toast(sent?("已私訊 "+sent+" 位玩家領身份"+(skip?"，"+skip+" 位沒送出（沒輸入身份或連線中）":""))
@@ -4141,16 +4142,14 @@ $("identityClearBtn").onclick=()=>{
   saveIdentityStore();renderIdentityPanel();toast("身份已清除");
 };
 let identityCurrent=null,identityTimer=null,identityLastKey="",identityLastAt=0;
-function showIdentityCard(seat,identity){
-  /* Auto-close after 1 second (user correction 2026-12-24):
-     simultaneous / remaining identity reveal shows the card for
-     1s then closes by itself; the 關閉 button still closes sooner.
-     Duplicate deliveries of the same card are dropped so a second
-     copy cannot restart/queue it. */
+function showIdentityCard(seat,identity,autoClose){
+  /* User 2026-12-24: simultaneous / remaining reveal auto-closes
+     after 1 second; single-number reveal stays until the player
+     presses 關閉 themselves. Duplicate deliveries are dropped. */
   const key=seat+"|"+identity,now=Date.now();
   if(key===identityLastKey&&now-identityLastAt<15000)return;
   identityLastKey=key;identityLastAt=now;
-  identityQueue.push({seat:seat,identity:identity});
+  identityQueue.push({seat:seat,identity:identity,autoClose:!!autoClose});
   if(identityShowing)return;
   identityShowing=true;
   const next=()=>{
@@ -4162,14 +4161,14 @@ function showIdentityCard(seat,identity){
     $("identityPromptWho").textContent=cur.seat+"號，你的身份是";
     $("identityPromptCard").textContent=cur.identity;
     $("identityPrompt").classList.remove("hidden");
-    identityTimer=setTimeout(next,1000);
+    if(cur.autoClose)identityTimer=setTimeout(next,1000);
   };
   $("identityPromptClose").onclick=next;
   next();
 }
 function handleIdentityCard(data){
   if(!me||data.targetName!==me.name||+data.fromSeat!==0)return; // only host-seat sender // only that player sees it
-  showIdentityCard(+data.targetSeat,String(data.identity||""));
+  showIdentityCard(+data.targetSeat,String(data.identity||""),!!data.autoClose);
   if(data.fromName&&data.fromName!==me.name)
     sendDirectSync({type:"identityAck",seat:+data.targetSeat,
       name:me.name,toName:data.fromName},data.fromSeat,data.fromName);
