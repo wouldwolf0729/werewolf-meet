@@ -567,7 +567,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <label for="joinCode">房間碼</label>
       <input id="joinCode" maxlength="4" inputmode="numeric" pattern="[0-9]*" placeholder="例如：0123" autocomplete="off" style="letter-spacing:6px;font-weight:700;font-size:22px;text-align:center">
       <label for="joinSeat">你的座位號碼</label>
-      <select id="joinSeat"></select>
+      <select id="joinSeat"><option value="0">主持位（法官，不占號碼）</option><option value="1" selected>1 號</option><option value="2">2 號</option><option value="3">3 號</option><option value="4">4 號</option><option value="5">5 號</option><option value="6">6 號</option><option value="7">7 號</option><option value="8">8 號</option><option value="9">9 號</option><option value="10">10 號</option><option value="11">11 號</option><option value="12">12 號</option></select>
       <button class="blue big-btn" id="joinBtn" type="button">加入房間</button>
       <button class="big-btn" id="spectateBtn" type="button" style="margin-top:10px">👀 觀戰加入（不占座位）</button>
       <div class="hint" style="text-align:center">觀戰不用選座位：不開鏡頭、不占座位，可以看畫面、聊天，按麥克風可以發言（預設關麥）。</div>
@@ -1106,7 +1106,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   const q=new URLSearchParams(location.search);
   const room=(q.get("room")||"").toUpperCase().trim();
   const mode=parseInt(q.get("mode"),10);
-  if(mode===10||mode===12){inviteMode=mode;fillSeatOptions($("joinSeat"),mode,true,true,1);setCreateMode(mode);}
+  if(mode===10||mode===12){inviteMode=mode;fillSeatOptions($("joinSeat"),12,true,true,1);setCreateMode(mode);}
   if(room){$("joinCode").value=room;if(!$("myName").value)$("myName").focus();}
   const saved=localStorage.getItem("werewolf-meet-name");
   if(saved)$("myName").value=saved;
@@ -1180,7 +1180,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     /* Show the last room code right in the join box too, so even if the
        banner is missed the code + seat are visible and ready to rejoin. */
     $("joinCode").value=last.code;
-    fillSeatOptions($("joinSeat"),(last.mode===10||last.mode===12)?last.mode:12,false,true,last.seat>=0?last.seat:1);
+    fillSeatOptions($("joinSeat"),12,false,true,last.seat>=0?last.seat:1);
     if(last.seat>=0)$("joinSeat").value=String(last.seat);
   }
   if(last&&last.role==="host"&&hr&&hr.code===last.code){
@@ -1237,6 +1237,8 @@ $("joinBtn").onclick=()=>{
   const name=$("myName").value.trim(),seat=+$("joinSeat").value;
   if(!/^\d{4}$/.test(code)){$("joinErr").textContent="請輸入主持人給的4位數字房間碼";return;}
   if(!name){$("joinErr").textContent="請先在最上面填你的暱稱";$("myName").focus();window.scrollTo(0,0);return;}
+  if(inviteMode===10&&seat>10){$("joinErr").textContent="這個房間是10人版，沒有"+seat+"號座位，請換主持位或1–10號";$("joinSeat").focus();return;}
+  $("joinErr").textContent="";
   localStorage.setItem("werewolf-meet-name",name);
   me={role:"guest",name:name,seat:seat,code:code,mode:inviteMode||12};
   state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
@@ -4703,8 +4705,10 @@ function hostOnData(conn,data,via){
       }
     }
     if(!name||seat<0||seat>state.mode){
-      const r={type:"reject",targetSeat:seat,targetName:name,
-        reason:"這個房間是 "+state.mode+" 人版，座位是主持位或 1–"+state.mode+" 號，請換一個座位"};
+      const r={type:"reject",targetSeat:seat,targetName:name,invalidSeat:seat>state.mode,mode:state.mode,
+        reason:seat>state.mode
+          ?"這個房間是"+state.mode+"人版，沒有"+seat+"號座位，請換主持位或1–"+state.mode+"號"
+          :"座位不正確，請換主持位或1–"+state.mode+"號"};
       sendSync(r);try{if(conn)conn.send(r);}catch(e){}
       return;
     }
@@ -4824,7 +4828,11 @@ function guestOnData(data,via){
     guestGotState=true;everSynced=true;clearInterval(helloTimer);
     returningToLast=false;clearTimeout(returnTimer);clearInterval(returnRetryTimer);
     applyRemoteState(data.state,wasSynced);
-    setSync("ok","已同步");
+    if(!isSpectator()&&me.seat>state.mode){
+      const msg="這個房間是"+state.mode+"人版，沒有"+me.seat+"號座位，請換主持位或1–"+state.mode+"號";
+      setSync("off",msg);
+      if(!wasSynced)toast(msg+"；請按離開，換座位再加入");
+    }else setSync("ok","已同步");
   }else if(data.type==="auxPrompt"){
     if(data.targetDevice===deviceId&&!auxMode&&!auxPromptOpen)showAuxPrompt(data.canReplace!==false);
   }else if(data.type==="replaceNotice"){
@@ -4865,6 +4873,17 @@ function guestOnData(data,via){
        keep retrying hello (it succeeds once the host state catches up or
        the seat frees), and let the user leave manually to change seats. */
     saveLastRoom();
+    if(data.invalidSeat||(data.mode&&me.seat>data.mode)){
+      /* Definitive: this room has no such seat (e.g. 11/12 in a
+         10-player room). Show it plainly and stop retrying hello;
+         stay in the room so the user can read it and leave to
+         pick another seat. Never clear the last-room record. */
+      if(data.mode)me.mode=data.mode;
+      clearInterval(helloTimer);clearInterval(returnRetryTimer);
+      setSync("off",data.reason||"這個房間沒有這個座位");
+      toast((data.reason||"這個房間沒有這個座位")+"；請按離開，換座位再加入");
+      return;
+    }
     if(everSynced){
       setSync("wait","重連中…留在房間裡自動重試");
       toast("連線同步中，留在房間裡自動重連");
