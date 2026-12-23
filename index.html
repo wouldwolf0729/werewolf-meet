@@ -364,14 +364,14 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   /* menu + panels sit IN FLOW above the button bar: the video area moves
      up and shrinks (and stays scrollable), nothing is covered by them */
   #main{min-height:0}
-  #videoWrap{flex:1 1 auto;min-height:0}
-  #videoStage{min-height:0}
+  #videoWrap{flex:1 1 auto;min-height:170px}
+  #videoStage{min-height:170px}
   #moreMenu{display:none;flex:0 0 auto;position:relative;z-index:15;background:var(--bg2);border-top:1px solid var(--line);
     padding:10px;grid-template-columns:1fr 1fr 1fr;gap:8px}
   /* 計時/座位/控制 panel: in flow under the video (not a fixed overlay),
      so opening it pushes/shrinks the video up instead of covering tiles */
   #sidebar{position:relative;left:auto;right:auto;bottom:auto;z-index:auto;
-    width:auto;margin:0;flex:0 1 auto;max-height:46dvh;
+    width:auto;margin:0;flex:0 1 auto;min-height:0;max-height:min(46dvh,calc(100dvh - 350px));
     transform:none;visibility:visible;display:none;
     border-radius:0;box-shadow:none}
   #sidebar.open{display:flex;transform:none;box-shadow:none}
@@ -1107,6 +1107,7 @@ document.querySelectorAll("[data-tab]").forEach(b=>{
     document.querySelectorAll("#sidebar .panel").forEach(p=>p.classList.toggle("active",p.dataset.panel===tab));
     if(already){sb.classList.remove("open");}
     else{b.classList.add("on");sb.classList.add("open");
+      if(typeof closeMoreMenuSilent==="function")closeMoreMenuSilent(); // menu+panel never stack and squeeze video
       // phone portrait: panel is in flow, video moves up — show its top
       if(portraitMQ.matches)$("videoStage").scrollTop=0;}
     // reflow tiles for the shrunken/restored video area (next frame,
@@ -1154,6 +1155,8 @@ function closeMoreMenuSilent(){
 $("menuBtn").onclick=e=>{
   e.stopPropagation();
   const open=$("moreMenu").classList.toggle("open");
+  if(open){$("sidebar").classList.remove("open"); // menu+panel never stack
+    document.querySelectorAll("[data-tab]").forEach(x=>x.classList.remove("on"));}
   $("menuBtn").classList.toggle("on",open);
   $("menuBtn").setAttribute("aria-expanded",open?"true":"false");
   if(open)$("videoStage").scrollTop=0; // video moves up, top tiles visible
@@ -1486,7 +1489,7 @@ function layoutGrid(tiles,shareTile){
   const normal=tiles.filter(t=>t!==shareTile);
   const hostTiles=normal.filter(t=>t.seat===0&&t.kind==="camera").slice(0,1);
   const players=normal.filter(t=>!(t.seat===0&&t.kind==="camera"));
-  const phonePortrait=(W<=700&&H>=W);
+  const phonePortrait=(typeof portraitMQ!=="undefined"&&portraitMQ.matches)||(window.innerWidth<=700&&window.innerHeight>=window.innerWidth); // by window: opening a panel shrinks stage height, tiles must stay portrait 2-col full size
   const phoneLandscape=!phonePortrait&&
     window.matchMedia("(orientation:landscape) and (max-height:520px)").matches;
   const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
