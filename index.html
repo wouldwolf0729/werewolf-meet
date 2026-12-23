@@ -831,6 +831,9 @@ let auxMode=null, auxPromptOpen=false, prePromptMedia=null;
    device cannot turn it back on (echo / double picture); once the
    aux device leaves, the main device can turn it on manually again. */
 let auxExclusive={mic:false,cam:false}, auxExclusiveBusy=false;
+/* mic/cam state from BEFORE the aux device forced it off, so the main
+   device restores itself automatically when the aux device leaves */
+let auxRestore={micOff:null,camOff:null};
 const seenSyncIds=new Set();
 
 function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");
@@ -959,6 +962,16 @@ function myAuxPresence(){
   if(!me||!state||auxMode||isSpectator())return none;
   const list=(state.devices&&state.devices[deviceKey(me.seat,me.name)])||[];
   const others=list.filter(d=>d&&d.id&&d.id!==deviceId&&d.online!==false);
+  if(!others.length)return none;
+  /* stale entries from a previous room/session (main+aux both left and
+     rejoined elsewhere, or a lost leave message) must not keep this
+     device blocked: an aux device counts only while another device
+     of mine is actually present as a video participant */
+  let present=false;
+  try{participants.forEach(x=>{
+    if(!x.isLocal&&x.kind==="camera"&&x.seat===me.seat&&x.name===me.name)present=true;
+  });}catch(e){}
+  if(!present&&conferenceJoined)return none;
   return{mic:others.some(d=>d.aux==="mic"),cam:others.some(d=>d.aux==="cam")};
 }
 function enforceAuxExclusive(){
@@ -966,20 +979,46 @@ function enforceAuxExclusive(){
   const now=myAuxPresence(),was=auxExclusive;
   auxExclusive=now;
   let changed=false;
-  if(now.mic&&!audioMuted){
-    audioMuted=true;
-    if(typeof localTracks!=="undefined")setRawEnabled(localTracks.audio,false);
-    changed=true;
+  if(now.mic&&!was.mic){
+    if(auxRestore.micOff===null)auxRestore.micOff=audioMuted;
+    if(!audioMuted){
+      audioMuted=true;
+      if(typeof localTracks!=="undefined")setRawEnabled(localTracks.audio,false);
+      changed=true;
+    }
+    toast("副裝置只用麥克風，這台麥克風已自動關閉");
   }
-  if(now.cam&&!localCamOff){
-    localCamOff=true;
-    if(typeof localTracks!=="undefined")setRawEnabled(localTracks.video,false);
-    changed=true;
+  if(now.cam&&!was.cam){
+    if(auxRestore.camOff===null)auxRestore.camOff=localCamOff;
+    if(!localCamOff){
+      localCamOff=true;
+      if(typeof localTracks!=="undefined")setRawEnabled(localTracks.video,false);
+      changed=true;
+    }
+    toast("副裝置只用鏡頭，這台鏡頭已自動關閉");
   }
-  if(now.mic&&!was.mic)toast("副裝置只用麥克風，這台麥克風已自動關閉");
-  else if(now.cam&&!was.cam)toast("副裝置只用鏡頭，這台鏡頭已自動關閉");
-  else if(!now.mic&&was.mic)toast("副裝置已離開，這台麥克風可以再手動開啟");
-  else if(!now.cam&&was.cam)toast("副裝置已離開，這台鏡頭可以再手動開啟");
+  /* aux device left: restore the main device automatically, no manual
+     reopen needed (unless out: revive then restores the pre-aux state) */
+  if(!now.mic&&was.mic){
+    const restoreOff=auxRestore.micOff;auxRestore.micOff=null;
+    if(deadMuted||mySeatDead()){
+      if(restoreOff!==null)micBeforeDead=restoreOff;
+    }else if(restoreOff===false&&audioMuted){
+      audioMuted=false;
+      if(typeof localTracks!=="undefined")setRawEnabled(localTracks.audio,true);
+      changed=true;
+      toast("副裝置已離開，這台麥克風已自動恢復開啟");
+    }else toast("副裝置已離開，這台麥克風恢復原本狀態");
+  }
+  if(!now.cam&&was.cam){
+    const restoreOff=auxRestore.camOff;auxRestore.camOff=null;
+    if(restoreOff===false&&localCamOff){
+      localCamOff=false;
+      if(typeof localTracks!=="undefined")setRawEnabled(localTracks.video,true);
+      changed=true;
+      toast("副裝置已離開，這台鏡頭已自動恢復開啟");
+    }else toast("副裝置已離開，這台鏡頭恢復原本狀態");
+  }
   if(changed){
     auxExclusiveBusy=true;
     try{publishMediaState();syncLocalTile();updateToolbar();}
@@ -1224,6 +1263,12 @@ $("spectateBtn").onclick=()=>{
 
 /* ---------------- room entry ---------------- */
 function enterRoom(){
+  /* entering a room (incl. main+aux both left and changed rooms):
+     drop every aux/dead restriction from the previous room so this
+     device starts as a normal main device again */
+  auxMode=null;auxPromptOpen=false;prePromptMedia=null;
+  auxExclusive={mic:false,cam:false};auxRestore={micOff:null,camOff:null};
+  deadMuted=false;micBeforeDead=null;pendingMicOn=false;
   if(isSpectator()){audioMuted=true;localCamOff=true;}
   if(me.role==="host"&&state)registerDevice(me.seat,me.name,deviceId,null,true);
   saveLastRoom();
