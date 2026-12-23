@@ -559,7 +559,6 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
         <button type="button" id="shareBtn" title="分享畫面">🖥️<span>分享畫面</span></button>
         <button type="button" id="chatBtn" title="聊天">💬<span>聊天</span></button>
         <button type="button" id="handBtn" title="舉手">✋<span>舉手</span></button>
-        <button type="button" id="fullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
         <button type="button" id="leaveVideoBtn" class="leave" title="離開會議">📞<span>離開</span></button>
       </div>
     <div id="tabbar">
@@ -990,7 +989,7 @@ function closeMoreMenu(){
 }
 function arrangeBottomBar(){
   const tb=$("videoToolbar"),menu=$("moreMenu"),tabs=$("tabbar");
-  const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn"),$("fullBtn")];
+  const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn")]; // fullscreen lives only top-right of the video area
   const tabBtns=[...document.querySelectorAll("[data-tab]")];
   if(portraitMQ.matches){
     // bottom row order: mic, camera, menu, leave (all big)
@@ -1976,7 +1975,7 @@ $("handBtn").onclick=()=>{
 function fsElement(){return document.fullscreenElement||document.webkitFullscreenElement||null;}
 function syncFullBtns(){
   const on=!!fsElement(),label=on?"退出全螢幕":"全螢幕";
-  [$("fullBtn"),$("stageFullBtn")].forEach(b=>{
+  [$("stageFullBtn")].forEach(b=>{
     if(!b)return;
     const sp=b.querySelector("span");if(sp)sp.textContent=label;
     b.title=label;b.setAttribute("aria-label",label);
@@ -1994,10 +1993,17 @@ function toggleFullscreen(){
   }
 }
 $("reviveAllBtn").onclick=()=>controlAction("reviveAll",{});
-$("fullBtn").onclick=toggleFullscreen;
 $("stageFullBtn").onclick=toggleFullscreen;
-document.addEventListener("fullscreenchange",()=>{syncFullBtns();setTimeout(()=>{if(me)renderVideo();},60);});
-document.addEventListener("webkitfullscreenchange",()=>{syncFullBtns();setTimeout(()=>{if(me)renderVideo();},60);});
+/* entering/leaving fullscreen (incl. the OS dropping fullscreen while the
+   page is backgrounded) must never leave frozen tiles: re-layout, then
+   replay/re-attach in a couple of passes once the new size settles */
+function onFullscreenChange(){
+  syncFullBtns();
+  if(!me)return;
+  [60,350,900].forEach(ms=>setTimeout(()=>{if(!me)return;renderVideo();replayAllMedia();},ms));
+}
+document.addEventListener("fullscreenchange",onFullscreenChange);
+document.addEventListener("webkitfullscreenchange",onFullscreenChange);
 syncFullBtns();
 $("leaveVideoBtn").onclick=askLeave;
 $("qualitySel").value=String(videoQuality);
@@ -2406,6 +2412,22 @@ function applyRemoteState(remote){
    (If the phone OS freezes/kills the page for a long background stay,
    this recovers within seconds of returning; it cannot keep playing
    while fully backgrounded.) */
+/* replay every tile + hidden audio; a video still paused after play()
+   (frozen frame after background/fullscreen) gets re-attached once */
+function replayAllMedia(){
+  participants.forEach(p=>{
+    if(p.el&&p.videoTrack&&trackAlive(p.videoTrack)){
+      const v=p.el.querySelector("video");
+      if(!v||v.paused||v.readyState<2)attachVideo(p);
+    }
+    if(p.audioEl&&p.audioTrack&&trackAlive(p.audioTrack)){
+      try{const pr=p.audioEl.play&&p.audioEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
+    }
+  });
+  document.querySelectorAll("#room video").forEach(v=>{
+    try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
+  });
+}
 let recovering=false;
 async function recoverOnForeground(){
   if(!me||recovering)return;
@@ -2428,14 +2450,17 @@ async function recoverOnForeground(){
       }
     }
     syncLocalTile();
-    // re-attach + replay every tile (paused/frozen videos resume)
-    participants.forEach(p=>{
-      if(p.el&&p.videoTrack&&trackAlive(p.videoTrack))attachVideo(p);
-    });
-    document.querySelectorAll("#videoGrid video").forEach(v=>{
-      try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
-    });
+    // re-attach + replay every tile (paused/frozen videos resume).
+    // Returning from another app while fullscreen: the OS may have
+    // dropped fullscreen or kept it; either way re-layout + replay in
+    // delayed passes, because the first frame back can still be the
+    // frozen pre-background frame. (Re-entering fullscreen needs a tap,
+    // browsers refuse it without one, so the top-right button simply
+    // shows 全螢幕 again and the picture keeps playing windowed.)
+    syncFullBtns();
     renderVideo();
+    replayAllMedia();
+    [400,1200].forEach(ms=>setTimeout(()=>{if(!me)return;syncFullBtns();renderVideo();replayAllMedia();},ms));
     // conference dropped while backgrounded -> reconnect same room/seat;
     // onConferenceJoined re-sends hello (guest) / re-broadcasts (host)
     if(!conferenceJoined&&state){
@@ -2460,6 +2485,7 @@ document.addEventListener("visibilitychange",()=>{
   recoverOnForeground();
 });
 window.addEventListener("pageshow",()=>{if(me)recoverOnForeground();});
+window.addEventListener("focus",()=>{if(me&&document.visibilityState==="visible")recoverOnForeground();});
 window.addEventListener("popstate",()=>{
   if(!me)return;
   /* Browser Back leaves to the home page; clear the refresh marker
