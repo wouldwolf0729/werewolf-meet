@@ -1739,6 +1739,7 @@ function sourceNameOf(p){
   return p.id+"-v0";
 }
 let receiverTimer=null,lastReceiverKey="",lastSenderH=0;
+let lastReceiverSentAt=0,lastSelectedKey="";
 let receiverFallbackUntil=0; // a black remote tile: ask bridge for everything, no source filter
 function applyReceiverConstraints(){
   clearTimeout(receiverTimer);
@@ -1770,8 +1771,22 @@ function applyReceiverConstraints(){
       onStageSources:onStage,
       defaultConstraints:{maxHeight:plan.normal},constraints:constraints};
     const key=JSON.stringify(payload);
+    const selKey=selected.slice().sort().join(",");
+    /* anti-flicker: joining/leaving (selected set changes) applies at
+       once, but a mere speaker/layer change waits at least 2.5s since
+       the last send -- dominant-speaker flips otherwise switch two
+       tiles' simulcast layers every few seconds and the picture
+       visibly jumps/flashes each time. */
+    if(key!==lastReceiverKey&&selKey===lastSelectedKey&&
+       Date.now()-lastReceiverSentAt<2500){
+      clearTimeout(receiverTimer);
+      receiverTimer=setTimeout(applyReceiverConstraints,
+        2500-(Date.now()-lastReceiverSentAt));
+      return;
+    }
     if(key!==lastReceiverKey){
-      lastReceiverKey=key;
+      lastReceiverKey=key;lastSelectedKey=selKey;
+      lastReceiverSentAt=Date.now();
       try{
         if(conf.setReceiverConstraints)conf.setReceiverConstraints(payload);
         else if(conf.setReceiverVideoConstraint)conf.setReceiverVideoConstraint(plan.normal);
@@ -1837,12 +1852,12 @@ setInterval(()=>{
         if(v){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
         return;
       }
-      if(now-prevB.blackSince>=700&&now>=(prevB.cool||0)){
+      if(now-prevB.blackSince>=1400&&now>=(prevB.cool||0)){
         attachVideo(p,true);
         receiverFallbackUntil=now+30000;lastReceiverKey="";
         applyReceiverConstraints();
         if((prevB.tries||0)>=2)renderVideo();
-        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:now+2000,
+        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:now+8000,
           blackSince:now,tries:(prevB.tries||0)+1});
       }
       return;
@@ -1868,17 +1883,17 @@ setInterval(()=>{
         }
         let brightAt=prev.brightAt||0,blackPx=prev.blackPx||0,
             pxCool=prev.pxCool||0,sampleAt=prev.sampleAt||0;
-        if(!p.isLocal&&now-sampleAt>=900){
+        if(!p.isLocal&&now-sampleAt>=2500){
           sampleAt=now;
           const luma=sampleLuma(v);
           if(luma>18){brightAt=now;blackPx=0;}
           else if(luma<6&&brightAt&&now-brightAt<20000){
             blackPx++;
-            if(blackPx>=2&&now>=pxCool){
+            if(blackPx>=3&&now>=pxCool){
               attachVideo(p,true);
               receiverFallbackUntil=now+30000;lastReceiverKey="";
               applyReceiverConstraints();
-              pxCool=now+12000;blackPx=0;brightAt=0;
+              pxCool=now+20000;blackPx=0;brightAt=0;
             }
           }else blackPx=0;
         }
@@ -1892,20 +1907,26 @@ setInterval(()=>{
       }
       return;
     }
-    if(now-prev.since>=1000&&now>=(prev.cool||0)){
-      attachVideo(p,true); // force detach+re-attach + play() (same-track shortcut would no-op)
+    if(now-prev.since>=2500&&now>=(prev.cool||0)){
+      /* anti-flicker: a brief stall (network jitter / low-fps layer)
+         usually resumes by itself; detach+reattach paints a black
+         frame, so only do it for a sustained freeze, then back off
+         10s before trying again. First just nudge play(). */
+      const vEl=p.el.querySelector("video");
+      if(vEl&&vEl.paused){try{const pr=vEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
+      else attachVideo(p,true);
       /* a real stall means the current layer is too heavy for this
          network/device: drop quality for a while (smoothness first),
          the 5s re-plan raises it again once the stall window passes */
       if(qualityMode==="auto"&&Date.now()>=poorQualityUntil){
         poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
       }
-      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+4000,
+      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+10000,
         brightAt:prev.brightAt||0,blackPx:0,pxCool:prev.pxCool||0,sampleAt:prev.sampleAt||0});
     }
   });
   frozenWatch.forEach((_,id)=>{if(!seen.has(id))frozenWatch.delete(id);});
-},250);
+},500);
 /* re-plan as people join/leave or the network changes */
 setInterval(()=>{if(me&&conferenceJoined){applyReceiverConstraints();applyVolumes();}},5000);
 function tuneLatency(){
@@ -1917,6 +1938,8 @@ function tuneLatency(){
     const tier=networkTier();
     const target=tier>=2?0:(tier===1?40:null); // ms, as low as possible; null = browser default on poor net
     pc.getReceivers().forEach(r=>{
+      if(r._wmTarget===target)return; // unchanged: touching it re-buffers = flicker
+      r._wmTarget=target;
       try{if("jitterBufferTarget" in r)r.jitterBufferTarget=target;}catch(e){}
       try{if("playoutDelayHint" in r)
         r.playoutDelayHint=(target===null?null:target/1000);}catch(e){}
@@ -1924,6 +1947,10 @@ function tuneLatency(){
     if(pc.getSenders)pc.getSenders().forEach(sd=>{
       try{
         if(!sd.track)return;
+        const sig=sd.track.kind+"|"+sd.track.id+"|"+
+          ((typeof bgCanvasTrack!=="undefined"&&sd.track===bgCanvasTrack)?"bg":"cam");
+        if(sd._wmSig===sig)return; // already tuned: setParameters again = encoder jump
+        sd._wmSig=sig;
         const params=sd.getParameters();
         if(sd.track.kind==="video")
           /* virtual-background canvas: keep resolution so the person
@@ -2512,9 +2539,13 @@ function pollTalking(){
   });
   updateTalkingUI();
 }
+let lastTalkSig="";
 function updateTalkingUI(){
   const grid=$("videoGrid");if(!grid)return;
   const now=Date.now();
+  const sig=[...talkLastVoice.keys()].sort().join("|");
+  if(sig===lastTalkSig)return; // same talkers: no class/text churn
+  lastTalkSig=sig;
   [...grid.children].forEach(el=>{
     if(el.dataset.seat===undefined)return;
     const seat=+el.dataset.seat,name=el.dataset.pname||"";
@@ -2526,7 +2557,8 @@ function updateTalkingUI(){
     const name=el.dataset.specName,talking=isTalking(-1,name,now);
     el.classList.toggle("speaking",talking);
     const lab=el.querySelector(".spec-talk");
-    if(lab)lab.textContent=talking?"・🎤 講話中":"";
+    const lt=talking?"・🎤 講話中":"";
+    if(lab&&lab.textContent!==lt)lab.textContent=lt;
   });
 }
 function startTalkPolling(){
@@ -2646,13 +2678,15 @@ function renderVideo(){
     const media=(state&&state.media)?state.media[mediaKey(p.seat,p.name)]:null;
     const dead=!!(p.seat>=0&&occ&&occ.alive===false);
     const hand=!!(p.hand||(occ&&occ.hand));
-    el.dataset.seat=(p.seat===null||p.seat===undefined)?"":p.seat;
-    el.dataset.pname=p.name||"";
-    el.dataset.empty=p.empty?"1":"";
+    const dSeat=(p.seat===null||p.seat===undefined)?"":String(p.seat);
+    if(el.dataset.seat!==dSeat)el.dataset.seat=dSeat;
+    if(el.dataset.pname!==(p.name||""))el.dataset.pname=p.name||"";
+    const dEmpty=p.empty?"1":"";
+    if(el.dataset.empty!==dEmpty)el.dataset.empty=dEmpty;
     el.classList.toggle("speaking",!dead&&!p.empty&&isTalking(p.seat,p.name));
     el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&!dead);
     
-    el.style.order="0";
+    if(el.style.order!=="0")el.style.order="0";
     const badgeEl=el.querySelector(".seat-badge");
     const badgeNum=p.seat===0?"主":String(p.seat?p.seat:"？");
     const badgeNumEl=badgeEl.querySelector(".badge-num");
@@ -2674,19 +2708,24 @@ function renderVideo(){
       pb.title=ptxt;pb.setAttribute("aria-label",ptxt);
       pb.dataset.v=pv||"";pb.classList.toggle("hidden",!ptxt||dead);}
     if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
-    pill.style.display=(dead||p.empty)?"none":"";
+    const pillD=(dead||p.empty)?"none":"";
+    if(pill.style.display!==pillD)pill.style.display=pillD;
     const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
     let v=el.querySelector("video");
     if(showVideo&&!v){attachVideo(p);v=el.querySelector("video");}
-    if(v)v.style.display=showVideo?"":"none";
+    if(v){const vd=showVideo?"":"none";
+      if(v.style.display!==vd)v.style.display=vd;}
     const avatar=el.querySelector(".avatar");
     // camera off: no blue number circle, just badge + name pill on dark tile;
     // only truly empty seats keep the 空位 label
-    avatar.style.display=(!showVideo&&p.empty)?"flex":"none";
-    avatar.querySelector(".circle").textContent="空位";
+    const avD=(!showVideo&&p.empty)?"flex":"none";
+    if(avatar.style.display!==avD)avatar.style.display=avD;
+    const avC=avatar.querySelector(".circle");
+    if(avC.textContent!=="空位")avC.textContent="空位";
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
-    if(dead){const dn=overlay.querySelector(".dead-name");dn.textContent=p.name;
+    if(dead){const dn=overlay.querySelector(".dead-name");
+      if(dn.textContent!==p.name)dn.textContent=p.name;
       const len=[...String(p.name||"")].length;
       dn.classList.toggle("long",len>4&&len<=6);
       dn.classList.toggle("xlong",len>6);}
@@ -3037,12 +3076,15 @@ function wireConference(conf,domain,gen,joinTimer){
       if(p.audioTrack===track)p.audioMuted=track.isMuted();
       if(p.videoTrack===track){
         p.videoMuted=track.isMuted();
-        /* camera just turned back on: the element may hold a black
-           soft-muted frame; force a fresh attach and re-ask bridge */
-        if(!p.videoMuted&&p.el)attachVideo(p,true);
+        /* camera back on: just replay; a forced detach paints a black
+           flash, and the watchdog still force-recovers a tile that
+           stays black. */
+        if(!p.videoMuted&&p.el){attachVideo(p);
+          const vv=p.el.querySelector("video");
+          if(vv){try{const pr=vv.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}}
       }
     });
-    renderVideo();lastReceiverKey="";applyReceiverConstraints();
+    renderVideo();applyReceiverConstraints();
   });
   ["CONNECTION_QUALITY_CHANGED","CONNECTION_QUALITY"].forEach(evName=>{
     if(!E[evName])return;
@@ -6005,19 +6047,25 @@ function speakerText(){
   const occ=mergedSeats()[state.speaker];
   return '<span class="num">'+state.speaker+'號</span>｜'+esc(occ?occ.name:"（空位）")+" 發言中";
 }
+const _txtCache={};
+function setTextCached(id,text,isHtml){
+  if(_txtCache[id]===text)return;_txtCache[id]=text;
+  const el=$(id);if(!el)return;
+  if(isHtml)el.innerHTML=text;else el.textContent=text;
+}
 function renderAll(){
   if(!me||!state)return;
   enforceDeadMute();
   enforceAuxExclusive();
-  $("roomMeta").textContent=state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+
-    (isMainHost()?"（主主持）":isCoHost()?"（共同主持）":isSpectator()?"（觀戰）":"");
-  $("speakerLabel").innerHTML=speakerText();
-  $("mobileSpeaker").innerHTML=speakerText();
-  $("dirBtn").textContent="發言方向："+(state.direction==="forward"?"順向 ➡":"⬅ 逆向");
+  setTextCached("roomMeta",state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+
+    (isMainHost()?"（主主持）":isCoHost()?"（共同主持）":isSpectator()?"（觀戰）":""));
+  setTextCached("speakerLabel",speakerText(),true);
+  setTextCached("mobileSpeaker",speakerText(),true);
+  setTextCached("dirBtn","發言方向："+(state.direction==="forward"?"順向 ➡":"⬅ 逆向"));
   document.querySelectorAll("[data-preset]").forEach(b=>{
     b.classList.toggle("on",+b.dataset.preset===state.timer.duration&&state.timer.label===b.dataset.label);
   });
-  $("startPauseBtn").textContent=state.timer.running?"⏸ 暫停":"▶ 開始";
+  setTextCached("startPauseBtn",state.timer.running?"⏸ 暫停":"▶ 開始");
   state.night=false;
   $("nightOverlay").classList.add("hidden");
   if(isMainHost())$("serverSel").value=state.server;
@@ -6051,9 +6099,21 @@ function mergedSpectators(){
   if(isSpectator())add(me.name,deviceId,true,false,false,audioMuted);
   return out;
 }
+let lastSeatSig="";
 function renderSeats(){
-  const grid=$("seatGrid");grid.innerHTML="";
+  const grid=$("seatGrid");
   const merged=mergedSeats();
+  /* anti-flicker: rebuilding this list (innerHTML="") on every state
+     broadcast made the panel flash and recreated volume sliders;
+     only rebuild when what it shows actually changed. Talking state
+     is excluded -- updateTalkingUI toggles it in place. */
+  const _specs0=mergedSpectators();
+  const _sig=JSON.stringify([state.mode,me.seat,me.name,canControl(),isMainHost(),
+    Object.keys(merged).sort().map(k=>[k,merged[k].name,merged[k].alive]),
+    _specs0.map(x=>[x.name,x.deviceId,x.main,x.coHost,x.micOff])]);
+  if(_sig===lastSeatSig&&grid.children.length)return;
+  lastSeatSig=_sig;
+  grid.innerHTML="";
   /* Seat panel lists ONLY spectators now (user request): the host-seat
      + 1..12 rows are gone. Per-player host actions (發言/出局/調座位/
      關麥/踢出/共同主持/移交/音量) live on each tile's 「⋯」 menu;
@@ -6143,12 +6203,14 @@ function tickTimer(){
   if(!me||!state)return;
   const rem=remainingNow(),t=state.timer;
   const text=fmt(rem);
-  $("bigTime").textContent=text;$("mobileTime").textContent=text;
+  if($("bigTime").textContent!==text)$("bigTime").textContent=text;
+  if($("mobileTime").textContent!==text)$("mobileTime").textContent=text;
   const warn=rem<=10&&(t.running||t.finished);
   $("bigTime").classList.toggle("warn",warn);
   $("mobileTime").classList.toggle("warn",warn);
   const pct=t.duration>0?Math.min(100,rem/t.duration*100):0;
-  $("progressBar").style.width=pct+"%";
+  const pctS=pct.toFixed(1)+"%";
+  if($("progressBar").style.width!==pctS)$("progressBar").style.width=pctS;
   $("progressBar").classList.toggle("warn",warn);
   document.body.classList.toggle("flash",t.running&&rem<=5&&rem>0);
   if(me.role==="host"&&t.running){
