@@ -343,8 +343,12 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 #policeMenu .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #policeMenu .grid button{padding:14px 4px;font-size:17px;font-weight:900}
 #policeMenu .grid button.on{outline:3px solid var(--accent)}
+#policeMenu .grid button[data-police="up"]{background:#2563eb;color:#fff}
 #policeMenu .grid button[data-police="down"]{background:#dc2626;color:#fff}
+#policeMenu .grid button[data-police="badge"]{background:linear-gradient(160deg,#fbbf24,#d97706);color:#451a03}
+#policeBtn.police-up{background:#2563eb!important;color:#fff!important}
 #policeBtn.police-down{background:#dc2626!important;color:#fff!important}
+#policeBtn.police-badge{background:linear-gradient(160deg,#fbbf24,#d97706)!important;color:#451a03!important}
 /* chat: textarea (Enter = newline, only 送出 sends) + target selector */
 #chatTargetRow{padding:8px 10px 0}
 #chatTarget{padding:8px 10px;font-size:14px}
@@ -2721,7 +2725,10 @@ function updateToolbar(){
     const ptxt=pv==="up"?"🙋<span>上警</span>":pv==="down"?"🙅<span>退水</span>":
       pv==="badge"?"🏅<span>警徽</span>":"🚔<span>警徽狀態</span>";
     if(pol._html!==ptxt){pol._html=ptxt;pol.innerHTML=ptxt;}
-    pol.classList.toggle("on",!!pv);pol.classList.toggle("police-down",pv==="down");
+    pol.classList.toggle("on",!!pv);
+    pol.classList.toggle("police-up",pv==="up");
+    pol.classList.toggle("police-down",pv==="down");
+    pol.classList.toggle("police-badge",pv==="badge");
   }
   $("handBtn").classList.toggle("on",localHand);
 }
