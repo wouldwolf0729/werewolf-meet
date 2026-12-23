@@ -1108,6 +1108,9 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   const mode=parseInt(q.get("mode"),10);
   if(mode===10||mode===12){inviteMode=mode;fillSeatOptions($("joinSeat"),12,true,true,1);setCreateMode(mode);}
   if(room){$("joinCode").value=room;if(!$("myName").value)$("myName").focus();}
+  try{const kickedMsg=sessionStorage.getItem("werewolf-meet-kicked");
+    if(kickedMsg){sessionStorage.removeItem("werewolf-meet-kicked");
+      setTimeout(()=>toast(kickedMsg),300);}}catch(e){}
   const saved=localStorage.getItem("werewolf-meet-name");
   if(saved)$("myName").value=saved;
   const hr=loadHostRoom();
@@ -2414,6 +2417,8 @@ function openTileMenu(el){
     add("🔀 換座位",()=>openSeatMove(seat,"self"));
   if(!empty&&canControl()&&!isSelf)
     add("🔇 關麥",()=>controlAction("mutePerson",{seat:seat,name:name}));
+  if(!empty&&canControl()&&!isSelf&&!(occ&&occ.main))
+    add("🚪 踢出房間",()=>askKickPerson(seat,name));
   if(!empty&&isMainHost()&&!isSelf&&(!occ||occ.online!==false)){
     const isCo=isCoHostPerson(seat,name);
     add(isCo?"取消共同主持":"設共同主持",()=>setCoHost(seat,name,!isCo));
@@ -4447,6 +4452,12 @@ function setCoHost(seat,name,on){
   hostChanged();
   toast(on?("已設 "+displayName(seat,name)+" 為共同主持"):("已取消 "+displayName(seat,name)+" 的共同主持"));
 }
+function askKickPerson(seat,name){
+  if(!canControl()||!name)return;
+  if(seat===me.seat&&name===me.name)return;
+  if(!confirm("確定把 "+displayName(seat,name)+" 踢出房間？他的座位會空出來。"))return;
+  controlAction("kickPerson",{seat:seat,name:name});
+}
 function controlAction(action,payload){
   if(isMainHost())executeControl(action,payload||{});
   else if(isCoHost())sendSync({type:"control",action:action,payload:payload||{},
@@ -4486,6 +4497,27 @@ function executeControl(action,pl){
     if(changed)hostChanged();
   }
   else if(action==="moveSeat"){executeSeatChange(+pl.fromSeat,+pl.toSeat,{allowSwap:true});}
+  else if(action==="kickPerson"){
+    const seat=+pl.seat,nm=String(pl.name||"");
+    if(seat===-1){executeControl("kickSpectator",{deviceId:pl.deviceId||"",name:nm});return;}
+    if(!nm||seat<0||seat>state.mode)return;
+    if(seat===me.seat&&nm===me.name){toast("不能踢自己");return;}
+    materializeSeat(seat);
+    const rec=personRecord(seat,nm);
+    if(!rec){toast("這個人不在座位上了");return;}
+    if(rec.main){toast("不能踢主主持");return;}
+    const devs=((state.devices&&state.devices[deviceKey(seat,nm)])||[]).map(d=>d.id).filter(Boolean);
+    sendSync({type:"kickPerson",targetSeat:seat,targetName:nm,targetDevices:devs});
+    /* force-clear every device of this person (aux included) so the
+       tile returns to 空位 on all screens at once */
+    if(seat===0)state.hosts=state.hosts.filter(h=>h.name!==nm);
+    else delete state.seats[seat];
+    if(state.speaker===seat)state.speaker=null;
+    delete state.media[mediaKey(seat,nm)];
+    if(state.devices)delete state.devices[deviceKey(seat,nm)];
+    devs.forEach(id=>{if(state.deviceMedia)delete state.deviceMedia[id];});
+    hostChanged();toast("已踢出 "+displayName(seat,nm));
+  }
   else if(action==="kickSpectator"){
     const devId=String(pl.deviceId||""),nm=String(pl.name||"");
     const before=state.spectators.length;
@@ -4525,7 +4557,7 @@ function openTransfer(seat,name){
   if(seat===me.seat&&name===me.name)return;
   transferCtx={seat:seat,name:name};
   $("transferTitle").textContent="移交主持人給 "+displayName(seat,name)+"？";
-  $("transferSub").textContent="移交後對方取得主持權限（計時、調座位、全員靜音、標記出局、全部復活、天黑、踢觀戰、切伺服器），同步也改由對方裝置主持。"+(seat===-1?"對方維持觀戰身分主持（不開鏡頭、不占座位）。":"")+"你變一般玩家（座位不變）或觀戰，之後對方也可以再移交回來。";
+  $("transferSub").textContent="移交後對方取得主持權限（計時、調座位、全員靜音、標記出局、全部復活、天黑、踢出房間、切伺服器），同步也改由對方裝置主持。"+(seat===-1?"對方維持觀戰身分主持（不開鏡頭、不占座位）。":"")+"你變一般玩家（座位不變）或觀戰，之後對方也可以再移交回來。";
   $("transferPrompt").classList.remove("hidden");
 }
 function closeTransfer(){$("transferPrompt").classList.add("hidden");transferCtx=null;}
@@ -4840,10 +4872,18 @@ function guestOnData(data,via){
       toast("你已被另一台裝置取代，即將離開房間");
       setTimeout(()=>leaveRoom(),1200);
     }
+  }else if(data.type==="kickPerson"){
+    const devs=Array.isArray(data.targetDevices)?data.targetDevices:[];
+    if(data.targetName===me.name&&(+data.targetSeat===me.seat||devs.includes(deviceId))){
+      try{sessionStorage.setItem("werewolf-meet-kicked","主持人已把你踢出房間");}catch(e){}
+      toast("主持人已把你踢出房間");
+      setTimeout(()=>leaveRoom(true),800);
+    }
   }else if(data.type==="kickSpectator"){
     if(isSpectator()&&(data.targetDevice===deviceId||(!data.targetDevice&&data.targetName===me.name))){
+      try{sessionStorage.setItem("werewolf-meet-kicked","主持人已把你移出觀戰");}catch(e){}
       toast("主持人已把你移出觀戰");
-      setTimeout(()=>leaveRoom(true),1200);
+      setTimeout(()=>leaveRoom(true),800);
     }
   }else if(data.type==="seatChanged"){
     const mv=isSpectator()?null:(data.moves||[]).find(m=>m.name===me.name&&m.from===me.seat);
@@ -5120,6 +5160,11 @@ function renderSeats(){
         mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:0,name:h.name});};
         btns.appendChild(mu);
       }
+      if(!(me.seat===0&&me.name===h.name)&&!h.main){
+        const kb=document.createElement("button");kb.type="button";kb.textContent="踢出房間";
+        kb.onclick=e=>{e.stopPropagation();askKickPerson(0,h.name);};
+        btns.appendChild(kb);
+      }
       if(isMainHost()&&!(me.seat===0&&me.name===h.name)&&h.online!==false){
         const co=document.createElement("button");co.type="button";
         const isCo=isCoHostPerson(0,h.name);
@@ -5162,6 +5207,11 @@ function renderSeats(){
         const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
         mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:n,name:occ.name});};
         btns.appendChild(mu);
+      }
+      if(!(me.seat===n&&me.name===occ.name)&&!occ.main){
+        const kb=document.createElement("button");kb.type="button";kb.textContent="踢出房間";
+        kb.onclick=e=>{e.stopPropagation();askKickPerson(n,occ.name);};
+        btns.appendChild(kb);
       }
       if(isMainHost()&&!(me.seat===n&&me.name===occ.name)&&occ.online!==false){
         const co=document.createElement("button");co.type="button";
@@ -5212,7 +5262,7 @@ function renderSeats(){
       tr.onclick=e=>{e.stopPropagation();openTransfer(-1,x.name);};
       btns.appendChild(tr);
     }
-    if(canControl()&&!x.main&&!x.coHost){
+    if(canControl()&&!x.main&&!(me.seat===-1&&me.name===x.name)){
       const kb=document.createElement("button");kb.type="button";kb.textContent="踢出觀戰";
       kb.onclick=e=>{e.stopPropagation();controlAction("kickSpectator",{deviceId:x.deviceId||"",name:x.name});};
       btns.appendChild(kb);
