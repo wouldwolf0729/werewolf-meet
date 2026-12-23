@@ -1790,7 +1790,12 @@ function tuneLatency(){
       try{
         if(!sd.track)return;
         const params=sd.getParameters();
-        if(sd.track.kind==="video")params.degradationPreference="maintain-framerate";
+        if(sd.track.kind==="video")
+          /* virtual-background canvas: keep resolution so the person
+             does not go blurry under load; camera keeps framerate */
+          params.degradationPreference=
+            (typeof bgCanvasTrack!=="undefined"&&sd.track===bgCanvasTrack)
+            ?"maintain-resolution":"maintain-framerate";
         if(params.encodings&&params.encodings[0]){
           params.encodings[0].priority=sd.track.kind==="audio"?"high":"low";
           if(sd.track.kind==="video")params.encodings[0].maxFramerate=30;
@@ -2939,8 +2944,17 @@ function muteEveryone(){
    alive as the segmentation source and is restored when the
    background is turned off. Default is none: zero extra load. */
 function bgCanvasSize(){
+  /* Sharper person (2026-12-23): the composite canvas was capped by the
+     capture quality and 480p on phones, so the person looked soft even
+     though the camera was fine. Tablet/desktop composite at 720p and
+     phones at 540p regardless of the receive-quality choice (a manual
+     360p saver choice still keeps it lower). */
   let h=Math.min(videoQuality||720,720);
-  if(Math.min(innerWidth,innerHeight)<600)h=Math.min(h,480); // phones
+  const tabletOrDesktop=Math.min(innerWidth,innerHeight)>=600;
+  if(qualityMode==="auto"||qualityMode==="720")
+    h=tabletOrDesktop?720:540;
+  else if(qualityMode==="480")h=tabletOrDesktop?720:540;
+  else h=480;
   return {w:Math.round(h*16/9),h:h};
 }
 function bgResizeCanvas(){
@@ -3076,34 +3090,35 @@ function bgOnResults(res){
   const w=bgCanvas.width,h=bgCanvas.height;
   bgDrawPreset(bgCtx,w,h,bgMode,res.image);
   const pc=bgPersonCtx;
+  pc.imageSmoothingEnabled=true;
+  try{pc.imageSmoothingQuality="high";}catch(e){}
   pc.save();
   pc.globalCompositeOperation="source-over";
   pc.clearRect(0,0,w,h);
   bgDrawCover(pc,res.image,w,h);
   if(res.segmentationMask&&bgMaskCtx){
-    /* White-halo fix: the raw mask includes a rim of the bright real
-       room around the person/objects, and blurring it (old blur(2px))
-       spread that rim wider, so a white edge showed on dark scenes.
-       Instead: feather the mask only slightly (1px) into bgMask, then
-       intersect it with copies shifted a few px each way
-       (destination-in multiplies alpha). The intersection erodes the
-       mask edge inward past the bright rim and pushes semi-transparent
-       edge pixels down, leaving a clean, still-soft edge. All canvas
-       ops, no per-pixel JS, so phones stay smooth. */
+    /* Edge balance (2026-12-23): the first white-halo fix eroded the
+       mask ~3px in 8 directions with a 1px blur; on a tablet that ate
+       fingers/object edges and made the whole person look soft/blurry.
+       Now: no blur, only a 1px intersection in 4 directions. The
+       destination-in alpha multiplication still pushes the faint bright
+       rim (low alpha) down to near-invisible, while hands/objects
+       (solid alpha, several px wide) survive intact and the person
+       interior stays at full sharpness. */
     const mc=bgMaskCtx;
     mc.save();
     mc.globalCompositeOperation="source-over";
     mc.clearRect(0,0,w,h);
-    try{mc.filter="blur(1px)";}catch(e){}
+    try{mc.filter="none";}catch(e){}
+    mc.imageSmoothingEnabled=true;
+    try{mc.imageSmoothingQuality="high";}catch(e){}
     bgDrawCover(mc,res.segmentationMask,w,h,res.image);
     mc.restore();
-    const e=Math.max(2,Math.round(h/240)); /* erode ~3px @720p, 2px @480p */
+    const e=1; /* 1px only: enough for the halo, not enough to eat hands */
     pc.globalCompositeOperation="destination-in";
     pc.drawImage(bgMask,0,0);
     pc.drawImage(bgMask,e,0);pc.drawImage(bgMask,-e,0);
     pc.drawImage(bgMask,0,e);pc.drawImage(bgMask,0,-e);
-    pc.drawImage(bgMask,e,e);pc.drawImage(bgMask,-e,e);
-    pc.drawImage(bgMask,e,-e);pc.drawImage(bgMask,-e,-e);
   }else if(res.segmentationMask){
     pc.globalCompositeOperation="destination-in";
     bgDrawCover(pc,res.segmentationMask,w,h,res.image);
@@ -3198,9 +3213,9 @@ async function startVirtualBackground(){
       bgSeg.setOptions({modelSelection:1});
       bgSeg.onResults(bgOnResults);
     }
-    bgStream=bgCanvas.captureStream(24);
+    bgStream=bgCanvas.captureStream(30);
     bgCanvasTrack=bgStream.getVideoTracks()[0];
-    try{bgCanvasTrack.contentHint="motion";}catch(e){}
+    try{bgCanvasTrack.contentHint="detail";}catch(e){} /* detail: keep the person sharp, not motion-smeared */
     bgRunning=true;
     syncLocalTile();
     const applied=await applyBgToSender();
@@ -3212,7 +3227,7 @@ async function startVirtualBackground(){
     const loop=async ts=>{
       if(!bgRunning||gen!==bgGen)return;
       requestAnimationFrame(loop);
-      if(ts-last<42||bgFrameBusy)return; /* about 24fps, skip if busy */
+      if(ts-last<33||bgFrameBusy)return; /* about 30fps, skip if busy */
       if(document.visibilityState!=="visible")return;
       if(!bgSourceVideo||bgSourceVideo.readyState<2)return;
       last=ts;bgFrameBusy=true;
