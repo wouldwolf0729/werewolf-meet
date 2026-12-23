@@ -441,13 +441,16 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
       <label for="joinSeat">你的座位號碼</label>
       <select id="joinSeat"></select>
       <button class="blue big-btn" id="joinBtn" type="button">加入房間</button>
+      <button class="big-btn" id="spectateBtn" type="button" style="margin-top:10px">👀 觀戰加入（不占座位）</button>
+      <div class="hint" style="text-align:center">觀戰不用選座位：不開鏡頭、不能發言，可以看畫面和聊天。</div>
       <div class="err" id="joinErr"></div>
     </div>
   </div>
   <div class="home-note">
     <b>怎麼玩：</b>主持人建立房間後，把邀請連結或房間碼傳給朋友；每個人選自己的號碼加入，畫面上會顯示「號碼｜暱稱」。<br>
     <b>主持人注意：</b>你的頁面要保持開啟，發言計時、座位和天黑／天亮才會同步給大家；切換 App 回來會自動重新連線。<br>
-    <b>進房後：</b>麥克風預設是關閉的，輪到你發言再自己打開；鏡頭預設開啟。
+    <b>進房後：</b>麥克風預設是關閉的，輪到你發言再自己打開；鏡頭預設開啟。<br>
+    <b>觀戰：</b>填房間碼後按「👀 觀戰加入」，不占座位、不開鏡頭、不能發言，可以看和聊天。
   </div>
 </div>
 
@@ -546,9 +549,10 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
           <div id="serverWrap">
           <label for="serverSel">視訊伺服器（畫面卡住時才切換，切換會重新連接幾秒）</label>
           <select id="serverSel">
-            <option value="fairmeeting.net">伺服器一（預設）</option>
-            <option value="jitsi.riot.im">伺服器二（備用）</option>
+            <option value="jitsi.riot.im">伺服器一（預設）</option>
+            <option value="fairmeeting.net">伺服器二（備用）</option>
           </select>
+          <div class="hint">不用被 1 小時限制綁住：房間約每 50 分鐘會自動切換到另一台視訊伺服器（全房一起切，座位和計時保留，畫面重新連接幾秒；正在分享畫面的人要重新分享）。</div>
           </div>
         </div>
         <label for="qualitySel">畫質（看別人＋自己的鏡頭）</label>
@@ -559,6 +563,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
         </select>
         <div class="hint">實際畫質受對方鏡頭、網路與免費伺服器影響；1080p 在 10–12 人免費伺服器容易卡頓，故最高 720p。卡頓時改選流暢或省流量。</div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
+        <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
       </div>
     </div>
@@ -621,7 +626,16 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const SERVERS=["fairmeeting.net","jitsi.riot.im"];
+/* Default is Element's free Jitsi (jitsi.riot.im): fairmeeting.net's own
+   site says the free conference is fair-use for one hour, after which a
+   donation request appears (and it may require login). Element publishes
+   no meeting-duration limit we could find, but no free public server
+   guarantees unlimited time either, so the host also rotates the whole
+   room to the other server every ~50 minutes (see checkServerRotation),
+   before any 1-hour cap can cut the room off. Seats/timer state lives
+   with the host and is re-broadcast, so the room continues. */
+const SERVERS=["jitsi.riot.im","fairmeeting.net"];
+const SERVER_ROTATE_MS=50*60*1000;
 let me=null;            // {role,name,seat,code,mode}
 let state=null;         // host authoritative / guest copy
 let peer=null, hostConn=null, guestConns={}; // host: seat->conn
@@ -642,7 +656,8 @@ function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show")
   clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove("show"),2600);}
 function esc(s){return String(s||"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
 function fmt(sec){sec=Math.max(0,Math.ceil(sec));return Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");}
-function displayName(seat,name){return seat===0?"主持｜"+name:seat+"號｜"+name;}
+function displayName(seat,name){return seat<0?"觀戰｜"+name:(seat===0?"主持｜"+name:seat+"號｜"+name);}
+function isSpectator(){return !!me&&!!me.spectator;}
 function makeCode(){const buf=new Uint32Array(1);crypto.getRandomValues(buf);
   return String(buf[0]%10000).padStart(4,"0");}
 function hostPeerId(code){return "werewolf-meet-"+code.toLowerCase();}
@@ -651,13 +666,15 @@ function defaultState(mode,hostSeat,hostName){
   const seats={},hosts=[];
   if(hostSeat===0)hosts.push({name:hostName,online:true,hand:false,main:true});
   else seats[hostSeat]={name:hostName,alive:true,host:true,main:true,online:true};
-  return {mode:mode,server:SERVERS[0],seats:seats,hosts:hosts,media:{},devices:{},deviceMedia:{},speaker:null,direction:"forward",night:false,
+  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},speaker:null,direction:"forward",night:false,
     timer:{duration:120,remaining:120,running:false,endsAt:null,label:"一般發言",finished:false}};
 }
 function normalizeState(st){
   if(!st)return st;
   if(!st.seats)st.seats={};
   if(!Array.isArray(st.hosts))st.hosts=[];
+  if(!Array.isArray(st.spectators))st.spectators=[];
+  if(typeof st.serverSince!=="number"||!st.serverSince)st.serverSince=Date.now();
   if(!st.media)st.media={};
   if(!st.devices)st.devices={};
   if(!st.deviceMedia)st.deviceMedia={};
@@ -732,7 +749,7 @@ function saveLastRoom(){
   if(!me)return;
   try{localStorage.setItem("werewolf-meet-last-room",JSON.stringify(
     {code:me.code,mode:(state&&state.mode)||me.mode,seat:me.seat,name:me.name,
-     role:me.role,savedAt:Date.now()}));}catch(e){}
+     role:me.role,spectator:!!me.spectator,savedAt:Date.now()}));}catch(e){}
 }
 function clearLastRoom(){
   try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}
@@ -742,7 +759,7 @@ function clearLastRoom(){
 let suppressSaveLast=false,returningToLast=false,returnTimer=null,probePeer=null;
 function loadLastRoom(){
   try{const r=JSON.parse(localStorage.getItem("werewolf-meet-last-room")||"null");
-    if(r&&/^\d{4}$/.test(r.code)&&r.name&&r.seat>=0&&r.seat<=12)return r;}catch(e){}
+    if(r&&/^\d{4}$/.test(r.code)&&r.name&&r.seat>=-1&&r.seat<=12)return r;}catch(e){}
   return null;
 }
 async function copyText(text,msg){
@@ -801,10 +818,11 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}
     returningToLast=true;
     localStorage.setItem("werewolf-meet-name",last.name);
-    me={role:"guest",name:last.name,seat:last.seat,code:last.code,
+    me={role:"guest",name:last.name,seat:last.seat,code:last.code,spectator:!!last.spectator,
       mode:(last.mode===10||last.mode===12)?last.mode:12};
-    state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
-    if(last.seat===0)state.hosts.push({name:last.name,online:true,hand:false,main:false});
+    state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};state.spectators=[];
+    if(me.spectator){me.seat=-1;state.spectators.push({name:last.name,online:true,deviceId:deviceId});}
+    else if(last.seat===0)state.hosts.push({name:last.name,online:true,hand:false,main:false});
     else state.seats[last.seat]={name:last.name,alive:true,host:false,online:true};
     guestGotState=false;
     enterRoom();
@@ -838,8 +856,8 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
     /* Show the last room code right in the join box too, so even if the
        banner is missed the code + seat are visible and ready to rejoin. */
     $("joinCode").value=last.code;
-    fillSeatOptions($("joinSeat"),(last.mode===10||last.mode===12)?last.mode:12,false,true,last.seat);
-    $("joinSeat").value=String(last.seat);
+    fillSeatOptions($("joinSeat"),(last.mode===10||last.mode===12)?last.mode:12,false,true,last.seat>=0?last.seat:1);
+    if(last.seat>=0)$("joinSeat").value=String(last.seat);
   }
   if(last&&last.role==="host"&&hr&&hr.code===last.code){
     $("resumeHostWrap").classList.remove("hidden");
@@ -848,7 +866,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   }else if(last){
     $("resumeHostWrap").classList.remove("hidden");
     $("resumeHostBtn").textContent="回到剛剛的房間 "+last.code+"・"+
-      (last.seat===0?"主持位":last.seat+"號")+"｜"+last.name;
+      (last.spectator?"觀戰":(last.seat===0?"主持位":last.seat+"號"))+"｜"+last.name;
     $("resumeHostBtn").onclick=returnAsGuest;
   }else if(hr){
     $("resumeHostWrap").classList.remove("hidden");
@@ -859,7 +877,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
      seat is still free, WITHOUT joining or taking the seat. Only a
      positive "occupied" answer hides the banner; probe failure (common
      across networks) leaves it, and the click-time check decides. */
-  if(last&&last.role!=="host"&&last.seat>=0&&window.Peer){
+  if(last&&last.role!=="host"&&last.seat>=0&&!last.spectator&&window.Peer){
     try{
       probePeer=new Peer(undefined,{pingInterval:3000});
       const killProbe=()=>{if(probePeer){try{probePeer.destroy();}catch(e){}probePeer=null;}};
@@ -904,9 +922,24 @@ $("joinBtn").onclick=()=>{
   enterRoom();
   startGuestPeer(true);
 };
+$("spectateBtn").onclick=()=>{
+  const code=$("joinCode").value.trim();
+  const name=$("myName").value.trim();
+  if(!/^\d{4}$/.test(code)){$("joinErr").textContent="請輸入主持人給的4位數字房間碼";return;}
+  if(!name){$("joinErr").textContent="請先在最上面填你的暱稱";$("myName").focus();window.scrollTo(0,0);return;}
+  localStorage.setItem("werewolf-meet-name",name);
+  me={role:"guest",name:name,seat:-1,code:code,mode:inviteMode||12,spectator:true};
+  state=defaultState(me.mode,1,"");state.seats={};state.hosts=[];state.media={};
+  state.spectators=[{name:name,online:true,deviceId:deviceId}];
+  guestGotState=false;
+  enterRoom();
+  startGuestPeer(true);
+  toast("觀戰加入：不占座位、不能發言，可以看和聊天");
+};
 
 /* ---------------- room entry ---------------- */
 function enterRoom(){
+  if(isSpectator()){audioMuted=true;localCamOff=true;}
   if(me.role==="host"&&state)registerDevice(me.seat,me.name,deviceId,null,true);
   saveLastRoom();
   /* Session marker: refresh in this tab auto-returns to this room. */
@@ -927,7 +960,10 @@ function updateControlUI(){
   $("hostControls").classList.toggle("hidden",!ctl);
   $("serverWrap").classList.toggle("hidden",!isMainHost());
   $("controlGuestNote").classList.toggle("hidden",ctl);
-  $("seatHint").textContent=ctl
+  $("swapSeatBtn").classList.toggle("hidden",isSpectator());
+  $("seatHint").textContent=isSpectator()
+    ?"你是觀戰：不占座位、不能發言，可以看畫面和聊天。黃框是目前發言者。"
+    :ctl
     ?"自己換位按上面「換座位」；調別人按該列「調座位」（空位移動、有人交換）。黃框是目前發言者。"
     :"按上面「換座位」可以換到空位；黃框是目前發言者。";
 }
@@ -935,11 +971,12 @@ function setSync(kind,text){
   const d=$("syncDot");d.className=kind==="ok"?"":(kind==="off"?"off":"wait");
   $("syncText").textContent=text;
 }
-function leaveRoom(){
+function leaveRoom(forget){
   try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
-  saveLastRoom(); // ALWAYS keep the record: home shows 回到剛剛的房間 + code
+  if(forget){try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}}
+  else saveLastRoom(); // keep the record: home shows 回到剛剛的房間 + code
   suppressSaveLast=false;returningToLast=false;clearTimeout(returnTimer);
-  try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId});}catch(e){}
+  try{if(me&&me.role==="guest")sendSync({type:"leave",seat:me.seat,name:me.name,deviceId:deviceId,spectator:isSpectator()||undefined});}catch(e){}
   clearInterval(helloTimer);
   videoGen++;
   teardownVideo(true).finally(()=>{location.href=location.pathname;});
@@ -1123,7 +1160,7 @@ function applyReceiverConstraints(){
   },250);
 }
 function publishMediaState(){
-  if(!me||!state)return;
+  if(!me||!state||isSpectator())return;
   const key=mediaKey(me.seat,me.name);
   const val={camOff:localCamOff||auxMode==="mic",micOff:audioMuted||auxMode==="cam"};
   if(isMainHost()){
@@ -1143,6 +1180,8 @@ function publishMediaState(){
 }
 
 function parseSeat(display){
+  const sp=String(display||"").match(/^\s*觀戰\s*｜\s*(.*)$/);
+  if(sp)return{seat:-1,name:sp[1]||"觀戰"};
   const h=String(display||"").match(/^\s*(?:主持|主)\s*｜\s*(.*)$/);
   if(h)return{seat:0,name:h[1]||"主持人"};
   const m=String(display||"").match(/^\s*(\d{1,2})\s*號\s*｜\s*(.*)$/);
@@ -1208,6 +1247,7 @@ function tileList(){
   // single host seat: hide extra seat-0 camera tiles (e.g. rejected joiner)
   const regHost=(state&&state.hosts&&state.hosts[0])?state.hosts[0].name:null;
   tiles=tiles.filter(t=>{
+    if(t.kind==="camera"&&t.seat!==null&&t.seat!==undefined&&t.seat<0)return false; // spectators: no tile
     if(t.kind!=="camera"||t.seat!==0)return true;
     if(regHost&&t.name!==regHost)return false;
     return true; // same-name aux host devices deduped below (camera one shown)
@@ -1628,7 +1668,7 @@ function videoFailed(domain,gen){
   const other=SERVERS.find(s=>s!==domain&&!failedServers[s]);
   if(other){
     toast("視訊伺服器連不上，自動切換另一台視訊伺服器");
-    if(me.role==="host"){state.server=other;hostChanged();}
+    if(me.role==="host"){state.server=other;state.serverSince=Date.now();hostChanged();}
     startJitsi(other);
   }else{
     $("videoMsgText").innerHTML="兩台視訊伺服器都連不上，8 秒後自動重試…<br>也可以檢查網路後重新整理頁面。";
@@ -1642,6 +1682,7 @@ function videoFailed(domain,gen){
 }
 let localMediaPromise=null;
 function createLocalMedia(){
+  if(isSpectator()){audioMuted=true;localCamOff=true;return Promise.resolve();}
   if(localTracks.audio||localTracks.video)return Promise.resolve();
   /* Share one in-flight request: if the join watchdog fails over to
      the backup server while the camera/mic prompt is still pending,
@@ -1757,6 +1798,13 @@ function wireConference(conf,domain,gen,joinTimer){
     if(me.role==="host"){setTimeout(()=>broadcast(),600);setTimeout(()=>broadcast(),2500);}
   });
   conf.on(E.USER_LEFT,id=>{
+    const gone=participants.get(id);
+    if(gone&&gone.seat===-1&&me.role==="host"&&state){
+      normalizeState(state);
+      let changed=false;
+      state.spectators.forEach(x=>{if(x.name===gone.name&&x.online!==false){x.online=false;changed=true;}});
+      if(changed)setTimeout(()=>hostChanged(),0);
+    }
     [id,id+"-screen"].forEach(k=>{
       const p=participants.get(k);
       if(p&&p.el)p.el.remove();
@@ -1825,7 +1873,7 @@ function wireConference(conf,domain,gen,joinTimer){
   conf.on(E.MESSAGE_RECEIVED,(id,text)=>{
     if(typeof text==="string"&&text.indexOf("WM1:")===0){handleSyncText(text,"jitsi-text");return;}
     const p=participants.get(id);
-    appendChat(p?(p.seat?p.seat+"號｜"+p.name:p.name):"玩家",text);
+    receiveChat({id:"legacy-"+id+"-"+Date.now(),who:p?displayName(p.seat,p.name):"玩家",text:text});
   });
   if(E.ENDPOINT_MESSAGE_RECEIVED){
     conf.on(E.ENDPOINT_MESSAGE_RECEIVED,(id,msg)=>{
@@ -1885,6 +1933,7 @@ function setRawEnabled(t,on){
   try{const raw=t&&t.getTrack&&t.getTrack();if(raw)raw.enabled=!!on;}catch(e){}
 }
 async function recreateTrack(kind){
+  if(isSpectator())throw new Error("spectator has no camera/mic");
   // only used when the old track is truly gone/ended, or quality changes;
   // normal on/off keeps the existing track so permission is not re-asked
   const opts=kind==="video"
@@ -1903,6 +1952,7 @@ async function recreateTrack(kind){
   return nt;
 }
 async function toggleMic(){
+  if(isSpectator()){toast("觀戰不能發言，只能看和聊天");return;}
   if(auxMode==="cam"){toast("這台是副裝置（只用鏡頭），麥克風強制靜音");return;}
   if(deadMuted||mySeatDead()){toast("已出局，麥克風自動靜音中，復活後才能開");return;}
   if(micBusy)return;micBusy=true;
@@ -1921,6 +1971,7 @@ async function toggleMic(){
   }finally{micBusy=false;syncLocalTile();}
 }
 async function toggleCamera(){
+  if(isSpectator()){toast("觀戰不開鏡頭，只能看和聊天");return;}
   if(auxMode==="mic"){toast("這台是副裝置（只用麥克風），不開鏡頭");return;}
   if(camBusy)return;camBusy=true;
   try{
@@ -1959,6 +2010,7 @@ async function stopShare(){
   renderVideo();
 }
 $("shareBtn").onclick=async()=>{
+  if(isSpectator()){toast("觀戰不能分享畫面");return;}
   if(shareBusy)return;
   if(sharing){shareBusy=true;
     try{await stopShare();toast("已停止分享畫面");}
@@ -1999,6 +2051,7 @@ $("shareBtn").onclick=async()=>{
   }finally{shareBusy=false;updateToolbar();}
 };
 $("handBtn").onclick=()=>{
+  if(isSpectator()){toast("觀戰不用舉手，有話打在聊天裡");return;}
   localHand=!localHand;
   if(isMainHost()){
     normalizeState(state);
@@ -2068,6 +2121,37 @@ $("chatBtn").onclick=()=>{
 };
 $("chatClose").onclick=()=>$("chatPanel").classList.add("hidden");
 const seenChatIds=new Set();
+let chatSoundOn=true;
+try{chatSoundOn=localStorage.getItem("werewolf-meet-chat-sound")!=="off";}catch(e){}
+function syncChatSoundBtn(){
+  const b=$("chatSoundBtn");if(b)b.textContent=chatSoundOn?"🔔 聊天提醒聲：開":"🔕 聊天提醒聲：關";
+}
+let lastChatDingAt=0;
+function playChatDing(){
+  if(!chatSoundOn)return;
+  const now=Date.now();if(now-lastChatDingAt<350)return;lastChatDingAt=now;
+  try{
+    const ctx=ensureTalkCtx();if(!ctx)return;
+    const t0=ctx.currentTime;
+    [[880,0],[1318,0.12]].forEach(([freq,off])=>{
+      const o=ctx.createOscillator(),g=ctx.createGain();
+      o.type="sine";o.frequency.value=freq;
+      g.gain.setValueAtTime(0.0001,t0+off);
+      g.gain.exponentialRampToValueAtTime(0.18,t0+off+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+off+0.22);
+      o.connect(g);g.connect(ctx.destination);
+      o.start(t0+off);o.stop(t0+off+0.25);
+    });
+  }catch(e){}
+}
+$("chatSoundBtn").onclick=()=>{
+  chatSoundOn=!chatSoundOn;
+  try{localStorage.setItem("werewolf-meet-chat-sound",chatSoundOn?"on":"off");}catch(e){}
+  syncChatSoundBtn();
+  toast(chatSoundOn?"聊天提醒聲已開啟":"聊天提醒聲已關閉");
+  if(chatSoundOn)playChatDing();
+};
+syncChatSoundBtn();
 function appendChat(who,text){
   const box=$("chatMsgs");
   const div=document.createElement("div");div.className="chat-msg";
@@ -2078,13 +2162,16 @@ function receiveChat(msg){
   if(!msg||seenChatIds.has(msg.id))return;
   seenChatIds.add(msg.id);
   appendChat(msg.who,msg.text);
+  const mine=msg.fromDevice?msg.fromDevice===deviceId
+    :(me&&msg.who===displayName(me.seat,me.name));
+  if(!mine)playChatDing();
 }
 $("chatForm").onsubmit=e=>{
   e.preventDefault();
   const text=$("chatInput").value.trim();if(!text)return;
   $("chatInput").value="";
   const msg={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),
-    who:displayName(me.seat,me.name),text:text};
+    who:displayName(me.seat,me.name),text:text,fromDevice:deviceId};
   receiveChat(msg);
   if(canControl())sendSync({type:"chatMsg",msg:msg});
   else sendSync({type:"chat",msg:msg});
@@ -2124,7 +2211,7 @@ function handleSync(data,via,conn){
 }
 function sendHello(){
   if(!me||me.role!=="guest")return;
-  sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:auxMode||undefined});
+  sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:auxMode||undefined,spectator:isSpectator()||undefined});
 }
 function startHelloRetry(){
   clearInterval(helloTimer);
@@ -2166,6 +2253,12 @@ function inferSeatFromVideo(id){
   const p=participants.get(id);
   if(!p||p.kind!=="camera"||!p.name)return;
   normalizeState(state);
+  if(p.seat===-1){
+    if(!state.spectators.some(x=>x.name===p.name&&x.online!==false)){
+      state.spectators.push({name:p.name,online:true,deviceId:"video-"+id});hostChanged();
+    }
+    return;
+  }
   if(p.seat===0){
     let h=state.hosts.find(x=>x.name===p.name);
     if(!h&&state.hosts.length)return; // host seat already taken
@@ -2198,7 +2291,9 @@ function startHostPeer(){
       if(key&&guestConns[key]===conn){
         delete guestConns[key];
         normalizeState(state);
-        if(conn._seat!==undefined&&conn._name){
+        if(conn._spectator){
+          state.spectators=state.spectators.filter(x=>x.deviceId!==conn._deviceId);
+        }else if(conn._seat!==undefined&&conn._name){
           const list=(state.devices[deviceKey(conn._seat,conn._name)]||[]);
           const d=list.find(x=>x.id===conn._deviceId);
           if(d)d.online=false;
@@ -2249,7 +2344,7 @@ function personSeatByName(name){
 function syncParticipantSeats(){
   if(!state||typeof participants==="undefined")return;
   participants.forEach(p=>{
-    if(p.placeholder||!p.name)return;
+    if(p.placeholder||!p.name||p.seat===-1)return;
     const seat=personSeatByName(p.name);
     if(seat!==null)p.seat=seat;
   });
@@ -2392,7 +2487,7 @@ function openSeatMove(fromSeat,mode){
   }
   $("seatMovePrompt").classList.remove("hidden");
 }
-$("swapSeatBtn").onclick=()=>openSeatMove(me.seat,"self");
+$("swapSeatBtn").onclick=()=>{if(isSpectator()){toast("觀戰不占座位");return;}openSeatMove(me.seat,"self");};
 $("seatMoveCancelBtn").onclick=closeSeatMove;
 $("seatMovePrompt").onclick=e=>{if(e.target===$("seatMovePrompt"))closeSeatMove();};
 
@@ -2433,6 +2528,15 @@ function executeControl(action,pl){
     if(changed)hostChanged();
   }
   else if(action==="moveSeat"){executeSeatChange(+pl.fromSeat,+pl.toSeat,{allowSwap:true});}
+  else if(action==="kickSpectator"){
+    const devId=String(pl.deviceId||""),nm=String(pl.name||"");
+    const before=state.spectators.length;
+    state.spectators=state.spectators.filter(x=>!(devId?x.deviceId===devId:x.name===nm));
+    if(state.spectators.length!==before){
+      sendSync({type:"kickSpectator",targetDevice:devId,targetName:nm});
+      hostChanged();toast("已移出觀戰｜"+nm);
+    }
+  }
   else if(action==="muteAll"){sendSync({type:"muteAll"});muteSelf();}
   else if(action==="night"){
     state.night=!state.night;
@@ -2454,6 +2558,19 @@ function hostOnData(conn,data,via){
   }
   if(data.type==="hello"){
     const seat=+data.seat,name=String(data.name||"").slice(0,16);
+    if(data.spectator||seat===-1){
+      if(!name)return;
+      const devId=String(data.deviceId||"");
+      let sp=state.spectators.find(x=>devId&&x.deviceId===devId);
+      const isNew=!sp||sp.online===false;
+      if(!sp){sp={name:name,online:true,deviceId:devId};state.spectators.push(sp);}
+      sp.name=name;sp.online=true;
+      if(conn){conn._key="spec:"+devId;conn._seat=-1;conn._name=name;conn._deviceId=devId;
+        conn._spectator=true;guestConns[conn._key]=conn;}
+      hostChanged();
+      if(isNew)toast("觀戰｜"+name+" 加入了");
+      return;
+    }
     // stale seat after a seat change (aux device that missed the notice):
     // point it at the person's current seat instead of re-registering old
     const curSeat=personSeatByName(name);
@@ -2545,6 +2662,7 @@ function hostOnData(conn,data,via){
     }
   }else if(data.type==="hand"){
     let seat=+data.seat;const name=String(data.name||"");
+    if(seat<0)return;
     const curH=personSeatByName(name);if(curH!==null)seat=curH;
     if(seat===0){
       const h=state.hosts.find(x=>x.name===name);
@@ -2557,6 +2675,12 @@ function hostOnData(conn,data,via){
     }
   }else if(data.type==="leave"){
     let seat=+data.seat;const name=String(data.name||"");
+    if(data.spectator||seat===-1){
+      const devId2=String(data.deviceId||"");
+      state.spectators=state.spectators.filter(x=>devId2?x.deviceId!==devId2:x.name!==name);
+      if(conn&&conn._key&&guestConns[conn._key]===conn)delete guestConns[conn._key];
+      hostChanged();return;
+    }
     const curL=personSeatByName(name);if(curL!==null)seat=curL;
     const devId=String(data.deviceId||"");
     const remaining=devId?removeDevice(seat,name,devId):0;
@@ -2589,8 +2713,13 @@ function guestOnData(data,via){
       toast("你已被另一台裝置取代，即將離開房間");
       setTimeout(()=>leaveRoom(),1200);
     }
+  }else if(data.type==="kickSpectator"){
+    if(isSpectator()&&(data.targetDevice===deviceId||(!data.targetDevice&&data.targetName===me.name))){
+      toast("主持人已把你移出觀戰");
+      setTimeout(()=>leaveRoom(true),1200);
+    }
   }else if(data.type==="seatChanged"){
-    const mv=(data.moves||[]).find(m=>m.name===me.name&&m.from===me.seat);
+    const mv=isSpectator()?null:(data.moves||[]).find(m=>m.name===me.name&&m.from===me.seat);
     if(mv)adoptMySeat(+mv.to);
     else renderAll();
   }else if(data.type==="seatChangeDenied"){
@@ -2648,7 +2777,7 @@ function applyRemoteState(remote,wasSynced){
   // seat was changed for us: adopt the new seat from authoritative state
   // even if the seatChanged notice was missed
   let adopted=false;
-  if(wasSynced){
+  if(wasSynced&&!isSpectator()){
     const cur=personSeatByName(me.name);
     if(cur!==null&&cur!==me.seat){me.seat=cur;adopted=true;}
   }
@@ -2660,7 +2789,7 @@ function applyRemoteState(remote,wasSynced){
     toast("你已換到"+(me.seat===0?"主持位":me.seat+" 號座位"));
   }
   if(state.server&&state.server!==currentServer&&!failedServers[state.server]){
-    toast("主持人切換了視訊伺服器，重新連接中");
+    toast("切換視訊伺服器，重新連接中（座位和計時保留）");
     guestGotState=false;
     startJitsi(state.server);
   }
@@ -2723,7 +2852,8 @@ async function recoverOnForeground(){
     [400,1200].forEach(ms=>setTimeout(()=>{if(!me)return;syncFullBtns();renderVideo();replayAllMedia();},ms));
     // conference dropped while backgrounded -> reconnect same room/seat;
     // onConferenceJoined re-sends hello (guest) / re-broadcasts (host)
-    if(!conferenceJoined&&state){
+    checkServerRotation();
+    if(!conferenceJoined&&state&&currentServer===state.server){
       if(!isMainHost())guestGotState=false;
       startJitsi(state.server);
     }else{
@@ -2765,6 +2895,31 @@ document.addEventListener("visibilitychange",()=>{
 setInterval(()=>{
   if(me&&conferenceJoined)sendSync({type:"ping"});
 },20000);
+/* No 1-hour cutoff: every ~50 minutes the main host rotates the WHOLE
+   room to the other free server before any fair-use hour can end the
+   conference. The new server is broadcast on the old channel first
+   (guests follow via applyRemoteState; anyone who missed it follows on
+   the next state sync), seats/timer/night state stay with the host and
+   are re-broadcast, so the room continues. Screen share does not carry
+   over a server switch and must be shared again. */
+function checkServerRotation(){
+  if(!me||!state||!isMainHost())return;
+  if(!SERVERS.includes(state.server))state.server=SERVERS[0];
+  if(typeof state.serverSince!=="number"||!state.serverSince){
+    state.serverSince=Date.now();saveHostRoom();return;
+  }
+  if(Date.now()-state.serverSince<SERVER_ROTATE_MS)return;
+  const other=SERVERS.find(sv=>sv!==state.server);
+  if(!other)return;
+  state.server=other;state.serverSince=Date.now();
+  delete failedServers[other];
+  hostChanged(); // broadcast new server to everyone before leaving the old one
+  toast("自動切換視訊伺服器，重新連接中（座位和計時保留）");
+  setTimeout(()=>{
+    if(me&&isMainHost()&&state&&state.server===other)startJitsi(other);
+  },1200);
+}
+setInterval(checkServerRotation,30000);
 window.addEventListener("online",()=>{
   if(!me)return;
   if(me.role==="host"&&peer&&peer.disconnected){try{peer.reconnect();}catch(e){}}
@@ -2781,7 +2936,7 @@ function renderAll(){
   if(!me||!state)return;
   enforceDeadMute();
   $("roomMeta").textContent=state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+
-    (isMainHost()?"（主主持）":isCoHost()?"（共同主持）":"");
+    (isMainHost()?"（主主持）":isCoHost()?"（共同主持）":isSpectator()?"（觀戰）":"");
   $("speakerLabel").innerHTML=speakerText();
   $("mobileSpeaker").innerHTML=speakerText();
   $("dirBtn").textContent="發言方向："+(state.direction==="forward"?"順向 ➡":"⬅ 逆向");
@@ -2795,6 +2950,19 @@ function renderAll(){
   if(isMainHost())$("serverSel").value=state.server;
   updateControlUI();
   renderSeats();tickTimer();renderVideo();
+}
+function mergedSpectators(){
+  const out=[],seen=new Set();
+  const add=(name,deviceId,online)=>{
+    if(!name||online===false)return;
+    const key=deviceId?("d:"+deviceId):("n:"+name);
+    if(seen.has(key))return;seen.add(key);
+    out.push({name:name,deviceId:deviceId||"",online:true});
+  };
+  if(state)(state.spectators||[]).forEach(x=>add(x.name,x.deviceId,x.online));
+  participants.forEach(p=>{if(p.kind==="camera"&&p.seat===-1&&!p.placeholder)add(p.name,"",true);});
+  if(isSpectator())add(me.name,deviceId,true);
+  return out;
 }
 function renderSeats(){
   const grid=$("seatGrid");grid.innerHTML="";
@@ -2844,6 +3012,25 @@ function renderSeats(){
     }
     grid.appendChild(div);
   }
+  // spectators: listed separately, never counted as players
+  const specs=mergedSpectators();
+  const sdiv=document.createElement("div");
+  sdiv.className="seat";sdiv.style.gridColumn="1 / -1";
+  sdiv.innerHTML='<div class="seat-top"><div class="badge">👀</div>'+
+    '<div class="seat-name">觀戰（'+specs.length+' 人）</div></div>'+
+    '<div class="seat-status">'+(specs.length?specs.map(x=>esc(x.name)).join("、"):"目前沒有觀戰")+'・不占座位、不能發言</div>';
+  grid.appendChild(sdiv);
+  if(canControl())specs.forEach(x=>{
+    const row=document.createElement("div");
+    row.className="seat";row.style.gridColumn="1 / -1";
+    row.innerHTML='<div class="seat-top"><div class="badge">👀</div>'+
+      '<div class="seat-name">'+esc(x.name)+'</div></div>'+
+      '<div class="seat-status">觀戰中</div>';
+    const btns=document.createElement("div");btns.className="seat-btns";
+    const kb=document.createElement("button");kb.type="button";kb.textContent="踢出觀戰";
+    kb.onclick=e=>{e.stopPropagation();controlAction("kickSpectator",{deviceId:x.deviceId||"",name:x.name});};
+    btns.appendChild(kb);row.appendChild(btns);grid.appendChild(row);
+  });
   $("seatCount").textContent="（"+occupied+" / "+state.mode+" 人）";
   const reviveBtn=$("reviveAllBtn");
   if(reviveBtn){
@@ -2991,7 +3178,7 @@ $("nightBtn").onclick=()=>{
 };
 $("serverSel").onchange=e=>{
   if(!isMainHost())return;
-  state.server=e.target.value;delete failedServers[state.server];hostChanged();
+  state.server=e.target.value;state.serverSince=Date.now();delete failedServers[state.server];hostChanged();
   toast("切換視訊伺服器，重新連接中");
   startJitsi(state.server);
 };
