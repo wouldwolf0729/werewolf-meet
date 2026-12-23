@@ -163,14 +163,16 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
    計時/座位/控制 tabs right, one row stretching full width on phone
    portrait/landscape and desktop alike */
 :root{--barH:62px}
-#buttonBar{display:flex;align-items:stretch;gap:6px;flex:0 0 var(--barH);
+#buttonBar{position:relative;z-index:30;display:flex;align-items:stretch;gap:6px;flex:0 0 var(--barH);
   background:var(--bg2);border-top:1px solid var(--line);
   padding:6px 8px calc(6px + env(safe-area-inset-bottom));
   overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
 #buttonBar::-webkit-scrollbar{display:none}
 #videoToolbar{flex:62 1 0;min-width:0;display:flex;justify-content:center;align-items:stretch;gap:6px}
 #videoToolbar button{flex:1 1 0;min-width:44px;height:auto;border-radius:14px;font-size:21px;padding:4px 4px;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.1}
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.1;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer;pointer-events:auto}
+#videoToolbar button:active{filter:brightness(1.35)}
 #videoToolbar button span{font-size:11px;color:var(--muted);white-space:nowrap}
 #videoToolbar button.off{background:var(--red);color:#fff}
 #videoToolbar button.off span{color:#ffe1e1}
@@ -812,7 +814,7 @@ const SERVERS=["jitsi.riot.im","fairmeeting.net"];
 let me=null;            // {role,name,seat,code,mode}
 let state=null;         // host authoritative / guest copy
 let peer=null, hostConn=null, guestConns={}; // host: seat->conn
-let currentServer=null, audioMuted=true;
+let currentServer=null, audioMuted=true, pendingMicOn=false;
 let deadMuted=false, micBeforeDead=null; // out = auto-muted, revive restores
 let clockOffset=0, lastSpoken=null, reconnectTimer=null, syncTimer=null;
 let failedServers={}, hostOpenedOnce=false;
@@ -2429,10 +2431,12 @@ if(window.visualViewport)window.visualViewport.addEventListener("resize",()=>{
 
 function updateToolbar(){
   const mic=$("micBtn"),cam=$("camBtn");
-  mic.innerHTML=(audioMuted?"🔇":"🎤")+"<span>麥克風</span>";
+  const micHtml=(audioMuted?"🔇":"🎤")+"<span>麥克風</span>";
+  if(mic._html!==micHtml){mic._html=micHtml;mic.innerHTML=micHtml;}
   mic.classList.toggle("off",audioMuted);
   const camOff=!trackAlive(localTracks.video)||localCamOff;
-  cam.innerHTML=(camOff?"🚫":"📷")+"<span>鏡頭</span>";
+  const camHtml=(camOff?"🚫":"📷")+"<span>鏡頭</span>";
+  if(cam._html!==camHtml){cam._html=camHtml;cam.innerHTML=camHtml;}
   cam.classList.toggle("off",camOff);
   $("shareBtn").classList.toggle("on",sharing);
   $("handBtn").classList.toggle("on",localHand);
@@ -2531,8 +2535,17 @@ async function createLocalMediaOnce(){
       catch(__){tracks=[];}
     }
   }
-  tracks.forEach(t=>{localTracks[t.getType()]=t;});
-  audioMuted=true;
+  tracks.forEach(t=>{
+    if(localTracks[t.getType()]&&localTracks[t.getType()]!==t){
+      try{t.dispose();}catch(e){}return;}
+    localTracks[t.getType()]=t;});
+  /* a mic tap during the parallel join sets pendingMicOn: honour it
+     instead of forcing muted and making the tap look dead */
+  audioMuted=!pendingMicOn;
+  if(pendingMicOn){pendingMicOn=false;
+    if(trackAlive(localTracks.audio))toast("麥克風已開啟");
+    else{audioMuted=true;
+      toast("麥克風權限被擋住了，請在瀏覽器允許麥克風後再按一次");}}
   // keep both tracks alive; mic starts soft-muted so opening it later
   // never asks for permission again
   try{const raw=localTracks.audio&&localTracks.audio.getTrack();
@@ -2716,8 +2729,12 @@ function wireConference(conf,domain,gen,joinTimer){
   });
   conf.on(E.TRACK_MUTE_CHANGED,track=>{
     if(track.isLocal()){
-      if(track.getType()==="audio"){audioMuted=track.isMuted();syncLocalTile();}
-      else syncLocalTile();
+      /* soft-mute (raw.enabled) is the source of truth; the library's
+         own mute flag can disagree and used to flip the mic button
+         straight back to muted after a tap. Re-apply our state. */
+      if(track.getType()==="audio")setRawEnabled(track,!audioMuted&&!deadMuted&&auxMode!=="cam");
+      else setRawEnabled(track,!localCamOff&&auxMode!=="mic");
+      syncLocalTile();
       return;
     }
     participants.forEach(p=>{
@@ -3090,13 +3107,16 @@ async function recreateTrack(kind){
   const opts=kind==="video"
     ?{devices:["video"],resolution:videoQuality,constraints:videoConstraints()}
     :{devices:["audio"],constraints:audioConstraints()};
+  if(!window.JitsiMeetJS)throw new Error("lib not ready");
   const tracks=await JitsiMeetJS.createLocalTracks(opts);
   const nt=tracks[0];if(!nt)throw new Error("no track");
   setRawEnabled(nt,kind==="video"?!localCamOff:!audioMuted);
   const old=localTracks[kind];
   if(jitsiConference){
-    if(old&&jitsiConference.replaceTrack)await jitsiConference.replaceTrack(old,nt);
-    else await jitsiConference.addTrack(nt);
+    try{
+      if(old&&jitsiConference.replaceTrack)await jitsiConference.replaceTrack(old,nt);
+      else await jitsiConference.addTrack(nt);
+    }catch(e){/* keep the new local track; conference rejoin re-adds it */}
   }
   localTracks[kind]=nt;
   if(old&&old!==nt){try{old.dispose();}catch(e){}}
@@ -3110,23 +3130,56 @@ async function recreateTrack(kind){
   }
   return nt;
 }
+function mediaErrText(e,kind){
+  const n=(e&&(e.name||e.message))||"";
+  const what=kind==="audio"?"麥克風":"鏡頭";
+  if(/NotAllowed|Permission|denied/i.test(n))
+    return what+"權限被擋住了，請在瀏覽器允許"+what+"後再按一次";
+  if(/NotFound|DevicesNotFound|no track/i.test(n))
+    return "找不到"+what+"，請確認裝置有"+what;
+  if(/lib not ready/i.test(n))
+    return "視訊還在連接中，等一下再按"+what;
+  if(/timeout/i.test(n))
+    return what+"開啟太久沒回應，請再按一次";
+  return what+"開啟失敗，請再按一次";
+}
+function withTimeout(promise,ms){
+  return Promise.race([promise,
+    new Promise((_,rej)=>setTimeout(()=>rej(new Error("timeout")),ms))]);
+}
 async function toggleMic(){
   if(isSpectator())localCamOff=true; // spectator speaks by mic only, never camera
   if(auxMode==="cam"){toast("這台是副裝置（只用鏡頭），麥克風強制靜音");return;}
   enforceAuxExclusive();
   if(audioMuted&&auxExclusive.mic){toast("副裝置只用麥克風，這台麥克風不能開，副裝置離開後才能開");return;}
   if(deadMuted||mySeatDead()){toast("已出局，麥克風自動靜音中，復活後才能開");return;}
-  if(micBusy)return;micBusy=true;
+  if(micBusy){toast("麥克風處理中，請稍等一下");return;}
+  micBusy=true;
   try{
+    /* join loads camera/mic in parallel: a tap before the mic track
+       exists must wait for that same request, not race a second one */
+    if(!trackAlive(localTracks.audio)&&localMediaPromise){
+      pendingMicOn=true;audioMuted=false;updateToolbar();
+      toast("麥克風開啟中…");
+      try{await withTimeout(localMediaPromise,12000);}catch(e){}
+      if(trackAlive(localTracks.audio)){
+        setRawEnabled(localTracks.audio,true);
+        publishMediaState();return;
+      }
+      pendingMicOn=false;
+    }
     const t=localTracks.audio;
     if(trackAlive(t)){
       audioMuted=!audioMuted;
       setRawEnabled(t,!audioMuted);
-      if(!audioMuted)toast("麥克風已開啟");
+      updateToolbar();
+      toast(audioMuted?"麥克風已關閉":"麥克風已開啟");
     }else{
-      audioMuted=false;
-      try{await recreateTrack("audio");toast("麥克風已開啟");}
-      catch(e){audioMuted=true;}
+      audioMuted=false;updateToolbar();
+      try{await withTimeout(recreateTrack("audio"),12000);
+        setRawEnabled(localTracks.audio,true);
+        toast("麥克風已開啟");}
+      catch(e){audioMuted=true;updateToolbar();toast(mediaErrText(e,"audio"));}
     }
     publishMediaState();
   }finally{micBusy=false;syncLocalTile();}
@@ -3136,17 +3189,21 @@ async function toggleCamera(){
   if(auxMode==="mic"){toast("這台是副裝置（只用麥克風），不開鏡頭");return;}
   enforceAuxExclusive();
   if(localCamOff&&auxExclusive.cam){toast("副裝置只用鏡頭，這台鏡頭不能開，副裝置離開後才能開");return;}
-  if(camBusy)return;camBusy=true;
+  if(camBusy){toast("鏡頭處理中，請稍等一下");return;}
+  camBusy=true;
   try{
     const t=localTracks.video;
     if(trackAlive(t)){
       localCamOff=!localCamOff;
       setRawEnabled(t,!localCamOff);
+      updateToolbar();
       toast(localCamOff?"鏡頭已關閉":"鏡頭已開啟");
     }else{
-      localCamOff=false;
-      try{await recreateTrack("video");toast("鏡頭已開啟");}
-      catch(e){localCamOff=true;}
+      localCamOff=false;updateToolbar();
+      try{await withTimeout(recreateTrack("video"),12000);
+        setRawEnabled(localTracks.video,true);
+        toast("鏡頭已開啟");}
+      catch(e){localCamOff=true;updateToolbar();toast(mediaErrText(e,"video"));}
     }
     publishMediaState();
   }finally{camBusy=false;syncLocalTile();}
