@@ -1810,6 +1810,7 @@ function applyReceiverConstraints(){
      next pixel-black recovery (a genuinely dark room never loops).
    Camera-off, out-overlay, night and background states are skipped. */
 const frozenWatch=new Map();
+let foregroundGraceUntil=0; // after returning from background, decoders/ICE need a few seconds; detach+reattach during that window is what made the whole grid flash black repeatedly (user 2026-12-24)
 let lastLayoutChangeAt=0; // resize/fullscreen transitions pause frames briefly
 let lumaCanvas=null;
 function sampleLuma(v){
@@ -1829,6 +1830,10 @@ setInterval(()=>{
   if(!me||!conferenceJoined||document.visibilityState!=="visible"||
      (state&&state.night)){frozenWatch.clear();return;}
   if(now-lastLayoutChangeAt<900)return;
+  if(now<foregroundGraceUntil){frozenWatch.clear();
+    participants.forEach(p=>{const v=p.el&&p.el.querySelector("video");
+      if(v&&v.paused){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}});
+    return;}
   const seen=new Set();
   participants.forEach(p=>{
     seen.add(p.id);
@@ -5938,7 +5943,10 @@ function replayAllMedia(){
   participants.forEach(p=>{
     if(p.el&&p.videoTrack&&trackAlive(p.videoTrack)){
       const v=p.el.querySelector("video");
-      if(!v||v.paused||v.readyState<2||!v.videoWidth)attachVideo(p,true);
+      /* no forced detach on foreground return: same-track attach is a
+         no-op + play(), a lost srcObject still gets re-attached, and
+         the watchdog force-recovers only after the grace window */
+      if(!v||v.paused||v.readyState<2||!v.videoWidth)attachVideo(p);
     }
     if(p.audioEl&&p.audioTrack&&trackAlive(p.audioTrack)){
       try{const pr=p.audioEl.play&&p.audioEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
@@ -5951,7 +5959,12 @@ function replayAllMedia(){
 let recovering=false,hiddenAt=0,lastRecoverAt=0;
 async function recoverOnForeground(forceReconnect){
   if(!me||recovering)return;
+  /* visibilitychange + pageshow + focus all fire for one return;
+     running recovery 2-3x back to back re-rendered/re-attached
+     everything repeatedly = visible flicker. Coalesce to one. */
+  if(!forceReconnect&&Date.now()-lastRecoverAt<4000)return;
   recovering=true;lastRecoverAt=Date.now();
+  foregroundGraceUntil=Date.now()+7000;frozenWatch.clear();
   try{
     // share track died in background -> clean up instead of frozen tile
     if(sharing&&!trackAlive(localTracks.desktop))await stopShare();
@@ -5980,7 +5993,8 @@ async function recoverOnForeground(forceReconnect){
     syncFullBtns();
     renderAll();
     replayAllMedia();
-    [400,1200,3000].forEach(ms=>setTimeout(()=>{if(!me)return;syncFullBtns();renderAll();replayAllMedia();
+    [600,1800].forEach(ms=>setTimeout(()=>{if(!me||document.visibilityState!=="visible")return;
+      syncFullBtns();replayAllMedia();
       if(state&&!conferenceJoined)startJitsi(state.server);
       else if(!isMainHost())sendHello();},ms));
     /* Long background: the conference can look joined while the
@@ -5998,7 +6012,8 @@ async function recoverOnForeground(forceReconnect){
       if(!isMainHost())guestGotState=false;
       startJitsi(state.server);
     }else{
-      applyReceiverConstraints();
+      /* no receiver-layer switch on return (layer change flashes tiles);
+         the 5s re-plan picks it up once things settle */
       if(isMainHost())broadcast();
       else sendHello();
     }
