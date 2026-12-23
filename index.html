@@ -1590,7 +1590,8 @@ let bgMode="none";
 try{const b=localStorage.getItem("werewolf-meet-bg");
   if(["none","blur","moon","forest","castle","blue","warm"].includes(b))bgMode=b;}catch(e){}
 let bgSeg=null,bgCanvas=null,bgCtx=null,bgPerson=null,bgPersonCtx=null;
-let bgMask=null,bgMaskCtx=null;
+let bgMask=null,bgMaskCtx=null,bgMaskExp=null,bgMaskExpCtx=null;
+let bgMaskPrev=null,bgMaskPrevCtx=null,bgMaskHasPrev=false;
 let bgSourceVideo=null,bgStream=null,bgCanvasTrack=null,bgSender=null;
 let bgRunning=false,bgFrameBusy=false,bgGen=0,bgLibPromise=null;
 let poorQualityUntil=0; // set by connection-quality events, auto tier drops
@@ -2964,6 +2965,9 @@ function bgResizeCanvas(){
     bgCanvas.width=sz.w;bgCanvas.height=sz.h;
     bgPerson.width=sz.w;bgPerson.height=sz.h;
     if(bgMask){bgMask.width=sz.w;bgMask.height=sz.h;}
+    if(bgMaskExp){bgMaskExp.width=sz.w;bgMaskExp.height=sz.h;}
+    if(bgMaskPrev){bgMaskPrev.width=sz.w;bgMaskPrev.height=sz.h;}
+    bgMaskHasPrev=false;
   }
 }
 function bgDrawCover(ctx,img,w,h,ref,dx,dy){
@@ -3096,15 +3100,24 @@ function bgOnResults(res){
   pc.globalCompositeOperation="source-over";
   pc.clearRect(0,0,w,h);
   bgDrawCover(pc,res.image,w,h);
-  if(res.segmentationMask&&bgMaskCtx){
-    /* Edge balance (2026-12-23): the first white-halo fix eroded the
-       mask ~3px in 8 directions with a 1px blur; on a tablet that ate
-       fingers/object edges and made the whole person look soft/blurry.
-       Now: no blur, only a 1px intersection in 4 directions. The
-       destination-in alpha multiplication still pushes the faint bright
-       rim (low alpha) down to near-invisible, while hands/objects
-       (solid alpha, several px wide) survive intact and the person
-       interior stays at full sharpness. */
+  if(res.segmentationMask&&bgMaskCtx&&bgMaskExpCtx){
+    /* Least-eating edge balance (2026-12-23, user: face/hand still eaten
+       by the castle background; make it eat the person/objects as little
+       as possible). Erosion is gone entirely. Instead the raw mask is
+       RECOVERED three ways, all canvas alpha compositing (no per-pixel
+       JS, so phones do not stutter):
+       1. Alpha boost: drawing the mask over itself maps a -> 2a-a^2, so
+          semi-transparent eaten areas (face a~0.4, fingers a~0.25) come
+          back to ~0.64 / ~0.44+ before neighbours help, while the faint
+          bright-wall halo (a~0.05) only reaches ~0.1 and stays invisible
+          against a dark scene.
+       2. Gentle dilation: the mask shifted ~2px in 4 directions at 50%
+          fills notches the model cut into hands/objects and rounds the
+          edge back out to (slightly past) the true outline.
+       3. Temporal fill: last frame's RAW mask at 40% covers one-frame
+          dropouts/holes in the face; raw (not boosted) is stored, so it
+          cannot creep/grow frame after frame, and a fast-moving hand
+          leaves at most a one-frame 40% ghost. */
     const mc=bgMaskCtx;
     mc.save();
     mc.globalCompositeOperation="source-over";
@@ -3114,11 +3127,36 @@ function bgOnResults(res){
     try{mc.imageSmoothingQuality="high";}catch(e){}
     bgDrawCover(mc,res.segmentationMask,w,h,res.image);
     mc.restore();
-    const e=1; /* 1px only: enough for the halo, not enough to eat hands */
+    const ec=bgMaskExpCtx;
+    ec.save();
+    ec.globalCompositeOperation="source-over";
+    ec.clearRect(0,0,w,h);
+    try{ec.filter="none";}catch(e){}
+    ec.imageSmoothingEnabled=true;
+    try{ec.imageSmoothingQuality="high";}catch(e){}
+    ec.globalAlpha=1;
+    ec.drawImage(bgMask,0,0);
+    ec.drawImage(bgMask,0,0); /* alpha boost: recover eaten semi areas */
+    const d=Math.max(1,Math.round(h/360)); /* ~2px at 720p, ~1-2px phone */
+    ec.globalAlpha=0.5;
+    ec.drawImage(bgMask,d,0);ec.drawImage(bgMask,-d,0);
+    ec.drawImage(bgMask,0,d);ec.drawImage(bgMask,0,-d);
+    if(bgMaskHasPrev&&bgMaskPrev){
+      ec.globalAlpha=0.4;
+      ec.drawImage(bgMaskPrev,0,0); /* temporal fill for face holes */
+    }
+    ec.globalAlpha=1;
+    ec.restore();
+    if(bgMaskPrevCtx){
+      bgMaskPrevCtx.save();
+      bgMaskPrevCtx.globalCompositeOperation="source-over";
+      bgMaskPrevCtx.clearRect(0,0,w,h);
+      bgMaskPrevCtx.drawImage(bgMask,0,0); /* store RAW mask only */
+      bgMaskPrevCtx.restore();
+      bgMaskHasPrev=true;
+    }
     pc.globalCompositeOperation="destination-in";
-    pc.drawImage(bgMask,0,0);
-    pc.drawImage(bgMask,e,0);pc.drawImage(bgMask,-e,0);
-    pc.drawImage(bgMask,0,e);pc.drawImage(bgMask,0,-e);
+    pc.drawImage(bgMaskExp,0,0);
   }else if(res.segmentationMask){
     pc.globalCompositeOperation="destination-in";
     bgDrawCover(pc,res.segmentationMask,w,h,res.image);
@@ -3162,7 +3200,7 @@ async function applyBgToSender(){
   return true;
 }
 function stopVirtualBackground(restore){
-  bgGen++;bgRunning=false;bgFrameBusy=false;
+  bgGen++;bgRunning=false;bgFrameBusy=false;bgMaskHasPrev=false;
   const canvasTrack=bgCanvasTrack;
   if(restore&&bgSender&&canvasTrack&&bgSender.track===canvasTrack){
     const raw=localTracks.video&&localTracks.video.getTrack
@@ -3193,6 +3231,8 @@ async function startVirtualBackground(){
       bgCanvas=document.createElement("canvas");bgCtx=bgCanvas.getContext("2d");
       bgPerson=document.createElement("canvas");bgPersonCtx=bgPerson.getContext("2d");
       bgMask=document.createElement("canvas");bgMaskCtx=bgMask.getContext("2d");
+      bgMaskExp=document.createElement("canvas");bgMaskExpCtx=bgMaskExp.getContext("2d");
+      bgMaskPrev=document.createElement("canvas");bgMaskPrevCtx=bgMaskPrev.getContext("2d");
       bgSourceVideo=document.createElement("video");
       bgSourceVideo.muted=true;bgSourceVideo.playsInline=true;
       bgSourceVideo.setAttribute("playsinline","");
@@ -3200,6 +3240,13 @@ async function startVirtualBackground(){
     if(!bgMask){bgMask=document.createElement("canvas");
       bgMaskCtx=bgMask.getContext("2d");
       bgMask.width=bgCanvas.width;bgMask.height=bgCanvas.height;}
+    if(!bgMaskExp){bgMaskExp=document.createElement("canvas");
+      bgMaskExpCtx=bgMaskExp.getContext("2d");
+      bgMaskExp.width=bgCanvas.width;bgMaskExp.height=bgCanvas.height;}
+    if(!bgMaskPrev){bgMaskPrev=document.createElement("canvas");
+      bgMaskPrevCtx=bgMaskPrev.getContext("2d");
+      bgMaskPrev.width=bgCanvas.width;bgMaskPrev.height=bgCanvas.height;}
+    bgMaskHasPrev=false;
     bgResizeCanvas();
     if(bgMode==="blur"){bgCtx.fillStyle="#111827";
       bgCtx.fillRect(0,0,bgCanvas.width,bgCanvas.height);}
@@ -3210,7 +3257,10 @@ async function startVirtualBackground(){
     if(!bgSeg){
       bgSeg=new SelfieSegmentation({locateFile:f=>
         "https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/"+f});
-      bgSeg.setOptions({modelSelection:1});
+      /* General model (0): 256x256 mask vs landscape model's 144 rows;
+         the extra vertical detail keeps face/fingers/objects from being
+         eaten. Cost is similar; the frame loop already skips when busy. */
+      bgSeg.setOptions({modelSelection:0});
       bgSeg.onResults(bgOnResults);
     }
     bgStream=bgCanvas.captureStream(30);
