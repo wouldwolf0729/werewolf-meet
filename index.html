@@ -3135,10 +3135,14 @@ function bgOnResults(res){
     ec.imageSmoothingEnabled=true;
     try{ec.imageSmoothingQuality="high";}catch(e){}
     ec.globalAlpha=1;
-    /* Face-protection boost x4 (2026-12-23, user: part of face still
-       eaten): a -> 1-(1-a)^4, so a weak face patch a~0.2 recovers to
-       ~0.59 and a~0.4 to ~0.87; a faint halo a~0.05 only reaches
-       ~0.19, a slight edge the user accepted over an eaten face. */
+    /* Face-protection boost x6 (2026-12-23, user: face edge still
+       translucent/eaten on castle and warm backgrounds):
+       a -> 1-(1-a)^6, so a weak face edge a~0.1 recovers to ~0.47
+       before dilation/temporal fill push it higher, a~0.2 to ~0.74
+       and a~0.4 to ~0.95; a faint halo a~0.05 reaches ~0.26, a
+       slight edge the user accepted over an eaten face. */
+    ec.drawImage(bgMask,0,0);
+    ec.drawImage(bgMask,0,0);
     ec.drawImage(bgMask,0,0);
     ec.drawImage(bgMask,0,0);
     ec.drawImage(bgMask,0,0);
