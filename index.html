@@ -334,6 +334,18 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #menuBtn{display:none}
   #moreMenu{display:none}
 }
+/* tablet (touch, both sides >=600px): bigger bottom buttons, taller bar
+   and larger labels so they are easy to tap; desktop (fine pointer)
+   keeps the original size. --barH drives panel/toast offsets too. */
+@media (min-width:600px) and (min-height:600px) and (pointer:coarse){
+  :root{--barH:88px}
+  #buttonBar{gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  #videoToolbar{gap:10px}
+  #videoToolbar button{min-width:64px;font-size:29px;padding:6px 6px;border-radius:16px}
+  #videoToolbar button span{font-size:15px}
+  #tabbar{gap:10px}
+  #tabbar button{min-width:88px;font-size:21px;border-radius:16px;padding:6px 4px}
+}
 /* ---------- phone portrait: video dominates ---------- */
 @media (max-width:599px), (max-width:700px) and (max-height:599px){
   .home-grid{grid-template-columns:1fr}
@@ -1983,9 +1995,10 @@ function layoutGrid(tiles,shareTile){
     hostRows=0;
     tileW=(W-pad-(cols-1)*gap)/cols;
   }else{
-    // desktop unchanged, one sequence host+players:
-    // 10p: host/1/2/3, 4/5/6/7, 8/9/10 centered
-    // 12p: host/1/2/3, 4/5/6/7, 8/9/10/11/12 (5 across, tiles shrink)
+    // desktop/tablet, one sequence host+players:
+    // 10p: host/1/2/3, 4/5/6/7, 8/9/10 centered (unchanged)
+    // 12p (user 2026-12-23): host/1/2/3/4, then 5/6/7/8 aligned under
+    // 1/2/3/4 (empty under host), then 9/10/11/12 aligned under 5/6/7/8
     cols=players.length>10?5:4;
     playerRows=3;
     hostRows=0;
@@ -2059,15 +2072,19 @@ function layoutGrid(tiles,shareTile){
     });
   }else{
     const seq=[...hostTiles,...players];
-    // row sizes: desktop [4,4,rest], phone landscape [3,3,3,2(,2)]
+    // row sizes: desktop/tablet 10p [4,4,3 centered], 12p [5,4,4] with
+    // rows 2-3 shifted one column right (under 1-4 / 5-8, empty under
+    // host); phone landscape [3,3,3,2(,2)]
+    const desktop12=!phoneLandscape&&players.length>10;
     const rowCounts=[];
     if(phoneLandscape){
       let left=seq.length;
       while(left>0){const n=Math.min(3,left===4?2:left);rowCounts.push(n);left-=n;}
-    }else rowCounts.push(4,4,Math.max(0,seq.length-8));
+    }else if(desktop12)rowCounts.push(5,4,4);
+    else rowCounts.push(4,4,Math.max(0,seq.length-8));
     let idx=0;
     rowCounts.forEach((rowCount,r)=>{
-      const offset=(cols-rowCount)/2; // center short rows
+      const offset=desktop12?(r===0?0:1):(cols-rowCount)/2; // 12p: align under 1-4; else center short rows
       for(let c=0;c<rowCount&&idx<seq.length;c++,idx++){
         const t=seq[idx];if(!t.el)continue;
         setS(t.el,"height","");setS(t.el,"alignSelf","");
@@ -3432,20 +3449,25 @@ function recDrawFrame(){
     const cols=mode>10?5:4;
     const gap=8,pad=10;
     let top=barH+pad;
-    const rows=Math.ceil(normal.length/cols);
+    // mirror the desktop/tablet grid: 12p host/1/2/3/4, 5-8 under 1-4,
+    // 9-12 under 5-8; 10p host/1/2/3, 4/5/6/7, 8/9/10 centered
+    const rowCounts=mode>10?[5,4,4]:[4,4,Math.max(0,normal.length-8)];
+    const rows=rowCounts.length;
     const availH=H-top-pad;
     let tw=(W-pad*2-gap*(cols-1))/cols;
     let th=tw*9/16;
     if(th*rows+gap*(rows-1)>availH){
       th=(availH-gap*(rows-1))/rows;tw=th*16/9;
     }
-    normal.forEach((t,i)=>{
-      const row=Math.floor(i/cols),col=i%cols;
-      const inRow=Math.min(cols,normal.length-row*cols);
-      const rowW=inRow*tw+(inRow-1)*gap;
-      const x=(W-rowW)/2+col*(tw+gap);
-      const y=top+row*(th+gap);
-      recDrawTile(c,x,y,tw,th,t);
+    const gridW=cols*tw+(cols-1)*gap;
+    let recIdx=0;
+    rowCounts.forEach((rowCount,row)=>{
+      const offset=mode>10?(row===0?0:1):(cols-rowCount)/2;
+      for(let col=0;col<rowCount&&recIdx<normal.length;col++,recIdx++){
+        const x=(W-gridW)/2+(offset+col)*(tw+gap);
+        const y=top+row*(th+gap);
+        recDrawTile(c,x,y,tw,th,normal[recIdx]);
+      }
     });
   }
   recState.raf=requestAnimationFrame(recDrawFrame);
