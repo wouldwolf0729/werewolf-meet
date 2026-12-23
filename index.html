@@ -3482,18 +3482,41 @@ $("chatForm").onsubmit=e=>{
    No screen-capture permission
    is needed because we composite the tiles we already receive. */
 let recState=null; // {recorder,chunks,canvas,ctx2d,stream,audioCtx,dest,sources:Map,raf,timer,startAt,mime,ext}
-function recMimePick(){
-  if(typeof MediaRecorder==="undefined")return null;
+/* Recording codec: Windows' built-in player (error 0xC00D3E84) and
+   phones open H.264+AAC mp4, but not AV1/VP9/HEVC or opus-in-mp4.
+   A bare "video/mp4" lets the browser pick any of those, so only
+   explicit avc1+mp4a.40.2 strings are offered, and the recorder's
+   actual mimeType is checked again after construction. vp8 webm is
+   the last resort for browsers with no H.264 recorder at all. */
+function recMimeCandidates(){
+  if(typeof MediaRecorder==="undefined")return[];
   const cands=[
+    ["video/mp4;codecs=\"avc1.42E01E,mp4a.40.2\"","mp4"],
+    ["video/mp4;codecs=avc1.42E01E,mp4a.40.2","mp4"],
+    ["video/mp4;codecs=\"avc1.640028,mp4a.40.2\"","mp4"],
+    ["video/mp4;codecs=avc1.640028,mp4a.40.2","mp4"],
+    ["video/mp4;codecs=\"avc1.4D4028,mp4a.40.2\"","mp4"],
     ["video/mp4;codecs=avc1,mp4a.40.2","mp4"],
-    ["video/mp4","mp4"],
-    ["video/webm;codecs=vp9,opus","webm"],
-    ["video/webm;codecs=vp8,opus","webm"],
-    ["video/webm","webm"]];
+    ["video/webm;codecs=vp8,opus","webm"]];
+  const out=[];
   for(const [m,ext] of cands){
-    try{if(MediaRecorder.isTypeSupported(m))return{mime:m,ext:ext};}catch(e){}
+    try{if(MediaRecorder.isTypeSupported(m))out.push({mime:m,ext:ext});}catch(e){}
   }
-  return{mime:"",ext:"webm"};
+  return out;
+}
+function recMimeAcceptable(actual,ext){
+  const m=String(actual||"").toLowerCase();
+  if(/av01|vp9|vp09|hvc1|hev1|hevc/.test(m))return false;
+  if(ext==="mp4"){
+    if(!m.startsWith("video/mp4"))return false;
+    if(/opus|vp8|vp08/.test(m))return false;
+    // explicit avc1 was requested; a bare "video/mp4" reply (Safari)
+    // still means the requested H.264+AAC, a codecs list must name avc1
+    if(m.includes("codecs")&&!m.includes("avc1"))return false;
+    if(m.includes("codecs")&&m.includes(",")&&!m.includes("mp4a"))return false;
+    return true;
+  }
+  return m.startsWith("video/webm")&&!m.includes("vp9");
 }
 function recFmt(sec){
   sec=Math.max(0,Math.floor(sec));
@@ -3705,8 +3728,8 @@ function recSyncAudioSources(){
 }
 async function startRecording(){
   if(recState||!me)return;
-  const pick=recMimePick();
-  if(!pick||typeof HTMLCanvasElement==="undefined"||
+  const picks=recMimeCandidates();
+  if(!picks.length||typeof HTMLCanvasElement==="undefined"||
      !HTMLCanvasElement.prototype.captureStream){
     toast("這個瀏覽器不支援錄影，請用 Chrome 或 Safari 新版再試");
     return;
@@ -3724,9 +3747,18 @@ async function startRecording(){
     canvas.captureStream(30).getVideoTracks()
       .forEach(t=>stream.addTrack(t));
     dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
-    const opts={videoBitsPerSecond:2500000,audioBitsPerSecond:128000};
-    if(pick.mime)opts.mimeType=pick.mime;
-    const recorder=new MediaRecorder(stream,opts);
+    let recorder=null,pick=null;
+    for(const cand of picks){
+      try{
+        const r=new MediaRecorder(stream,{mimeType:cand.mime,
+          videoBitsPerSecond:2500000,audioBitsPerSecond:128000});
+        // the browser may silently substitute another codec; only
+        // keep a recorder whose actual type Windows/phones can open
+        if(!recMimeAcceptable(r.mimeType,cand.ext))continue;
+        recorder=r;pick=cand;break;
+      }catch(e){}
+    }
+    if(!recorder)throw new Error("no compatible recording codec");
     recState={recorder:recorder,chunks:[],canvas:canvas,ctx2d:ctx2d,
       stream:stream,audioCtx:audioCtx,dest:dest,sources:new Map(),
       raf:0,timer:null,startAt:Date.now(),ext:pick.ext};
@@ -3828,55 +3860,89 @@ function recPatchWebm(buf,durationMs){
   return out.buffer;
 }
 function recPatchMp4(buf,durationMs){
-  const b=new Uint8Array(buf);const dv=new DataView(buf);
+  /* Patch durations on a COPY and only when the box structure is
+     exactly as expected; any anomaly returns null and the caller
+     keeps the original file untouched (a wrong patch once wrote the
+     duration into tkhd's reserved field, which strict players such
+     as Windows' reject with 0xC00D3E84).
+     Layouts (content starts after size+type):
+       mvhd/mdhd v0: ver/flags,created,modified,timescale,duration
+       mvhd/mdhd v1: ver/flags,created64,modified64,timescale,duration64
+       tkhd v0: ver/flags,created,modified,trackID,reserved,duration
+       tkhd v1: ver/flags,created64,modified64,trackID,reserved,duration64
+     tkhd duration is in the MOVIE timescale (from mvhd). */
+  if(!buf||buf.byteLength<32||!(durationMs>0))return null;
+  const out=buf.slice(0);
+  const b=new Uint8Array(out);const dv=new DataView(out);
   const typeAt=pos=>String.fromCharCode(b[pos],b[pos+1],b[pos+2],b[pos+3]);
+  if(typeAt(4)!=="ftyp")return null;
+  const brand=typeAt(8);
+  if(!/^(isom|iso2|iso5|iso6|avc1|mp41|mp42|dash|M4V )/.test(brand))return null;
+  let movieTimescale=0,movieUnits=0,patched=0,ok=true;
+  const writeDur=(pos,ver,units)=>{
+    if(ver===1){dv.setBigUint64(pos,BigInt(units));}
+    else{
+      if(units>0xffffffff)return false;
+      dv.setUint32(pos,units);
+    }
+    return true;
+  };
+  const patchHeader=(type,c,boxEnd)=>{
+    const ver=b[c];
+    if(ver!==0&&ver!==1)return false;
+    if(type==="tkhd"){
+      const durPos=c+(ver===1?28:20);
+      if(durPos+(ver===1?8:4)>boxEnd)return false;
+      if(!movieUnits)return false; // mvhd must come first
+      return writeDur(durPos,ver,movieUnits);
+    }
+    const tsPos=c+(ver===1?20:12),durPos=tsPos+4;
+    if(durPos+(ver===1?8:4)>boxEnd)return false;
+    const ts=dv.getUint32(tsPos);
+    if(!ts||ts>10000000)return false;
+    const units=Math.round(durationMs*ts/1000);
+    if(type==="mvhd"){movieTimescale=ts;movieUnits=units;}
+    return writeDur(durPos,ver,units);
+  };
   const walk=(start,end,depth)=>{
     let pos=start;
-    while(pos+8<=end){
+    while(ok&&pos<end){
+      if(pos+8>end){ok=false;break;}
       let size=dv.getUint32(pos);const type=typeAt(pos+4);
       let head=8;
-      if(size===1){size=Number(dv.getBigUint64(pos+8));head=16;}
-      else if(size===0)size=end-pos;
-      if(size<8||pos+size>end+8)break;
-      const c=pos+head;
+      if(size===1){
+        if(pos+16>end){ok=false;break;}
+        size=Number(dv.getBigUint64(pos+8));head=16;
+      }else if(size===0)size=end-pos;
+      if(size<head||pos+size>end){ok=false;break;}
+      const c=pos+head,boxEnd=pos+size;
       if(type==="mvhd"||type==="tkhd"||type==="mdhd"){
-        const ver=b[c];
-        if(type==="mdhd"){
-          const tsPos=c+(ver===1?20:12),durPos=tsPos+4;
-          const ts=dv.getUint32(tsPos);
-          if(ts){const units=Math.round(durationMs*ts/1000);
-            if(ver===1)dv.setBigUint64(durPos,BigInt(units));
-            else dv.setUint32(durPos,units);}
-        }else{
-          // mvhd/tkhd: timescale only in mvhd; tkhd uses movie timescale,
-          // patched via mvhd value stored on the function object
-          const tsPos=c+(ver===1?20:12),durPos=tsPos+4;
-          if(type==="mvhd"){
-            const ts=dv.getUint32(tsPos);recPatchMp4._ts=ts;
-            if(ts){const units=Math.round(durationMs*ts/1000);
-              recPatchMp4._units=units;
-              if(ver===1)dv.setBigUint64(durPos,BigInt(units));
-              else dv.setUint32(durPos,units);}
-          }else if(recPatchMp4._units){
-            if(ver===1)dv.setBigUint64(durPos,BigInt(recPatchMp4._units));
-            else dv.setUint32(durPos,recPatchMp4._units);
-          }
-        }
+        if(!patchHeader(type,c,boxEnd)){ok=false;break;}
+        patched++;
+      }else if(depth<4&&(type==="moov"||type==="trak"||type==="mdia")){
+        walk(c,boxEnd,depth+1);
       }
-      if(depth<4&&(type==="moov"||type==="trak"||type==="mdia"))
-        walk(c,Math.min(end,pos+size),depth+1);
       pos+=size;
     }
+    if(pos!==end)ok=false;
   };
   walk(0,b.length,0);
-  return buf;
+  if(!ok||!movieTimescale||patched<2)return null;
+  return out;
 }
 async function recFixDuration(blob,ext,durationMs){
+  /* Never let the seek-bar patch break a playable recording: the
+     patchers work on a copy, return null on anything unexpected,
+     and any size surprise falls back to the original blob. */
   try{
     const buf=await blob.arrayBuffer();
     const patched=ext==="webm"?recPatchWebm(buf,durationMs)
                                :recPatchMp4(buf,durationMs);
-    if(patched)return new Blob([patched],{type:blob.type});
+    const sizeOk=patched&&(ext==="mp4"
+      ?patched.byteLength===buf.byteLength
+      :(patched.byteLength===buf.byteLength||
+        patched.byteLength===buf.byteLength+11));
+    if(sizeOk)return new Blob([patched],{type:blob.type});
   }catch(e){}
   return blob;
 }
