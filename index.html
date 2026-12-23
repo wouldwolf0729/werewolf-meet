@@ -650,7 +650,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
             <button type="button" id="dirBtn">發言方向：順向</button>
             <button type="button" id="drawBtn">🎲 隨機抽一位</button>
           </div>
-          <div class="hint">點座位可以指定發言者；「上一位／下一位／隨機抽」會自動開始計時，並跳過空位和已出局的玩家。剩 5 秒時主持人裝置會語音倒數。</div>
+          <div class="hint">點玩家畫面的「⋯」可以指定發言者；「上一位／下一位／隨機抽」會自動開始計時，並跳過空位和已出局的玩家。剩 5 秒時主持人裝置會語音倒數。</div>
         </div>
         <div class="hint hidden" id="timerGuestNote">計時由主持人控制，你這邊會同步顯示。</div>
       </div>
@@ -658,6 +658,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <div class="panel" data-panel="seats">
         <h3>🪑 座位 <span id="seatCount" style="color:var(--muted);font-size:13px"></span></h3>
         <button type="button" id="swapSeatBtn" class="blue" style="width:100%;margin-bottom:10px;padding:12px">🔀 換座位（空位移動・有人交換）</button>
+        <button type="button" id="spectateToggleBtn" style="width:100%;margin-bottom:10px;padding:12px">👀 改觀戰（釋放座位）</button>
         <button type="button" id="reviveAllBtn" class="primary" style="width:100%;margin-bottom:10px;padding:12px" disabled>♻ 全部復活（淘汰畫面都拿掉）</button>
         <div id="seatGrid"></div>
         <div class="hint" id="seatHint">黃框是目前發言者。</div>
@@ -712,7 +713,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <div class="hint">選「橫式」手機螢幕會真的轉成橫的（會進全螢幕才能轉），選「直式」轉成直的；選「自動」就解鎖、跟著手機轉。瀏覽器不支援自動轉時，請自己把手機轉過來，排版一樣會切。設定會記住。</div>
         <label for="masterVol">🔊 總音量（聽別人的聲音）</label>
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
-        <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，去「座位」面板拉他那列的音量到 0。設定會記住。</div>
+        <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，點他畫面的「⋯」拉音量到 0（觀戰的人在「座位」面板拉）。設定會記住。</div>
         <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
         <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止。電腦／平板版直接下載到「下載」資料夾，不跳儲存視窗；手機版才會跳出「儲存到手機影片」存進相簿（不支援的瀏覽器才改下載）。錄影紅點只有自己看得到。影片已補上長度資訊，下面的進度條可以拖。手機錄久了檔案會很大、也比較耗電。</div>
         <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
@@ -1296,11 +1297,14 @@ function updateControlUI(){
   $("serverWrap").classList.toggle("hidden",!isMainHost());
   $("controlGuestNote").classList.toggle("hidden",ctl);
   $("swapSeatBtn").classList.toggle("hidden",isSpectator());
+  const stBtn=$("spectateToggleBtn");
+  if(stBtn)stBtn.textContent=isSpectator()
+    ?"🪑 坐回座位（選一個空位）":"👀 改觀戰（釋放座位）";
   $("seatHint").textContent=isSpectator()
-    ?"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言（預設關麥），也可以聊天。黃框是目前發言者。"
+    ?"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。黃框是目前發言者。"
     :ctl
-    ?"自己換位按上面「換座位」；調別人按該列「調座位」（空位移動、有人交換）。"+(isMainHost()?"設／取消共同主持、移交主持人按該列按鈕。":"")+"黃框是目前發言者。"
-    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；黃框是目前發言者。";
+    ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。黃框是目前發言者。"
+    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。黃框是目前發言者。";
 }
 function setSync(kind,text){
   const d=$("syncDot");d.className=kind==="ok"?"":(kind==="off"?"off":"wait");
@@ -1586,6 +1590,7 @@ let bgMode="none";
 try{const b=localStorage.getItem("werewolf-meet-bg");
   if(["none","blur","moon","forest","castle","blue","warm"].includes(b))bgMode=b;}catch(e){}
 let bgSeg=null,bgCanvas=null,bgCtx=null,bgPerson=null,bgPersonCtx=null;
+let bgMask=null,bgMaskCtx=null;
 let bgSourceVideo=null,bgStream=null,bgCanvasTrack=null,bgSender=null;
 let bgRunning=false,bgFrameBusy=false,bgGen=0,bgLibPromise=null;
 let poorQualityUntil=0; // set by connection-quality events, auto tier drops
@@ -2944,13 +2949,18 @@ function bgResizeCanvas(){
   if(bgCanvas.width!==sz.w||bgCanvas.height!==sz.h){
     bgCanvas.width=sz.w;bgCanvas.height=sz.h;
     bgPerson.width=sz.w;bgPerson.height=sz.h;
+    if(bgMask){bgMask.width=sz.w;bgMask.height=sz.h;}
   }
 }
-function bgDrawCover(ctx,img,w,h){
-  const iw=img.videoWidth||img.width||w,ih=img.videoHeight||img.height||h;
+function bgDrawCover(ctx,img,w,h,ref,dx,dy){
+  /* ref: compute the cover crop from the camera image and stretch img
+     (the segmentation mask) into that exact rect, so the mask always
+     lines up with the person even if the mask's own size/aspect differs */
+  const src=ref||img;
+  const iw=src.videoWidth||src.width||w,ih=src.videoHeight||src.height||h;
   if(!iw||!ih)return;
   const scale=Math.max(w/iw,h/ih),dw=iw*scale,dh=ih*scale;
-  ctx.drawImage(img,(w-dw)/2,(h-dh)/2,dw,dh);
+  ctx.drawImage(img,(w-dw)/2+(dx||0),(h-dh)/2+(dy||0),dw,dh);
 }
 function bgTrees(ctx,w,h,baseY,color,count,treeH,seed){
   ctx.fillStyle=color;
@@ -3070,9 +3080,34 @@ function bgOnResults(res){
   pc.globalCompositeOperation="source-over";
   pc.clearRect(0,0,w,h);
   bgDrawCover(pc,res.image,w,h);
-  pc.globalCompositeOperation="destination-in";
-  try{pc.filter="blur(2px)";}catch(e){}
-  if(res.segmentationMask)bgDrawCover(pc,res.segmentationMask,w,h);
+  if(res.segmentationMask&&bgMaskCtx){
+    /* White-halo fix: the raw mask includes a rim of the bright real
+       room around the person/objects, and blurring it (old blur(2px))
+       spread that rim wider, so a white edge showed on dark scenes.
+       Instead: feather the mask only slightly (1px) into bgMask, then
+       intersect it with copies shifted a few px each way
+       (destination-in multiplies alpha). The intersection erodes the
+       mask edge inward past the bright rim and pushes semi-transparent
+       edge pixels down, leaving a clean, still-soft edge. All canvas
+       ops, no per-pixel JS, so phones stay smooth. */
+    const mc=bgMaskCtx;
+    mc.save();
+    mc.globalCompositeOperation="source-over";
+    mc.clearRect(0,0,w,h);
+    try{mc.filter="blur(1px)";}catch(e){}
+    bgDrawCover(mc,res.segmentationMask,w,h,res.image);
+    mc.restore();
+    const e=Math.max(2,Math.round(h/240)); /* erode ~3px @720p, 2px @480p */
+    pc.globalCompositeOperation="destination-in";
+    pc.drawImage(bgMask,0,0);
+    pc.drawImage(bgMask,e,0);pc.drawImage(bgMask,-e,0);
+    pc.drawImage(bgMask,0,e);pc.drawImage(bgMask,0,-e);
+    pc.drawImage(bgMask,e,e);pc.drawImage(bgMask,-e,e);
+    pc.drawImage(bgMask,e,-e);pc.drawImage(bgMask,-e,-e);
+  }else if(res.segmentationMask){
+    pc.globalCompositeOperation="destination-in";
+    bgDrawCover(pc,res.segmentationMask,w,h,res.image);
+  }
   pc.restore();
   bgCtx.drawImage(bgPerson,0,0);
 }
@@ -3142,10 +3177,14 @@ async function startVirtualBackground(){
     if(!bgCanvas){
       bgCanvas=document.createElement("canvas");bgCtx=bgCanvas.getContext("2d");
       bgPerson=document.createElement("canvas");bgPersonCtx=bgPerson.getContext("2d");
+      bgMask=document.createElement("canvas");bgMaskCtx=bgMask.getContext("2d");
       bgSourceVideo=document.createElement("video");
       bgSourceVideo.muted=true;bgSourceVideo.playsInline=true;
       bgSourceVideo.setAttribute("playsinline","");
     }
+    if(!bgMask){bgMask=document.createElement("canvas");
+      bgMaskCtx=bgMask.getContext("2d");
+      bgMask.width=bgCanvas.width;bgMask.height=bgCanvas.height;}
     bgResizeCanvas();
     if(bgMode==="blur"){bgCtx.fillStyle="#111827";
       bgCtx.fillRect(0,0,bgCanvas.width,bgCanvas.height);}
@@ -3592,7 +3631,11 @@ function updateRecUI(){
   if(badge&&txt){
     if(mine){
       badge.classList.add("on");
-      txt.textContent="錄影中 "+recFmt((Date.now()-recState.startAt)/1000);
+      /* timer starts only when the recorder actually starts encoding
+         (onstart), so the badge and the file duration agree */
+      txt.textContent=recState.startAt
+        ?"錄影中 "+recFmt((Date.now()-recState.startAt)/1000)
+        :"錄影準備中…";
     }else badge.classList.remove("on");
   }
 }
@@ -3687,7 +3730,7 @@ function recDrawTile(c,x,y,w,h,t){
     c.restore();
   }
 }
-function recDrawFrame(){
+function recDrawFrame(once){
   if(!recState)return;
   const c=recState.ctx2d,W=recState.canvas.width,H=recState.canvas.height;
   c.fillStyle="#0b1220";c.fillRect(0,0,W,H);
@@ -3712,7 +3755,7 @@ function recDrawFrame(){
   c.fillStyle="#ff2d2d";c.beginPath();
   c.arc(W-150*u,barH/2,7*u,0,Math.PI*2);c.fill();
   c.fillStyle="#fff";c.textAlign="right";c.font="700 "+Math.round(20*u)+"px sans-serif";
-  c.fillText(recFmt((Date.now()-recState.startAt)/1000),W-165*u,barH/2);
+  c.fillText(recFmt(recState.startAt?(Date.now()-recState.startAt)/1000:0),W-165*u,barH/2);
   if(state&&state.night){
     c.fillStyle="#03060f";c.fillRect(0,barH,W,H-barH);
     c.textAlign="center";c.fillStyle="#fff";
@@ -3753,7 +3796,7 @@ function recDrawFrame(){
       }
     });
   }
-  recState.raf=requestAnimationFrame(recDrawFrame);
+  if(!once)recState.raf=requestAnimationFrame(recDrawFrame);
 }
 /* keep the audio mix in sync with who is in the room and unmuted:
    a muted mic sends silence / is skipped, so it is never recorded */
@@ -3810,9 +3853,19 @@ async function startRecording(){
     const audioCtx=new AC();
     if(audioCtx.state==="suspended")await audioCtx.resume();
     const dest=audioCtx.createMediaStreamDestination();
+    /* Always feed the mix a silent signal: with everyone muted the
+       destination had NO input, the audio track produced no samples,
+       and the muxer could hold/drop the first seconds of video
+       (badge showed 00:04, the file was 00:00). */
+    try{
+      const silence=audioCtx.createConstantSource
+        ?audioCtx.createConstantSource():audioCtx.createOscillator();
+      const zero=audioCtx.createGain();zero.gain.value=0;
+      silence.connect(zero);zero.connect(dest);silence.start();
+    }catch(e){}
     const stream=new MediaStream();
-    canvas.captureStream(30).getVideoTracks()
-      .forEach(t=>stream.addTrack(t));
+    const canvasTrack=canvas.captureStream(30).getVideoTracks()[0];
+    if(canvasTrack)stream.addTrack(canvasTrack);
     dest.stream.getAudioTracks().forEach(t=>stream.addTrack(t));
     let recorder=null,pick=null;
     for(const cand of picks){
@@ -3826,16 +3879,30 @@ async function startRecording(){
       }catch(e){}
     }
     if(!recorder)throw new Error("no compatible recording codec");
-    recState={recorder:recorder,chunks:[],canvas:canvas,ctx2d:ctx2d,
-      stream:stream,audioCtx:audioCtx,dest:dest,sources:new Map(),
-      raf:0,timer:null,startAt:Date.now(),ext:pick.ext};
+    const chunks=[];
+    recState={recorder:recorder,chunks:chunks,canvas:canvas,ctx2d:ctx2d,
+      stream:stream,canvasTrack:canvasTrack,audioCtx:audioCtx,dest:dest,
+      sources:new Map(),raf:0,timer:null,startAt:null,stopAt:null,
+      pendingStop:false,ext:pick.ext};
     recorder.ondataavailable=e=>{
-      if(e.data&&e.data.size)recState&&recState.chunks.push(e.data);};
+      if(e.data&&e.data.size)chunks.push(e.data);};
     recorder.onstop=()=>finishRecording();
     recorder.onerror=()=>{toast("錄影出錯，已停止");stopRecording();};
+    recorder.onstart=()=>{
+      /* The encoder can take a moment after start() (first seconds
+         used to be lost while the badge already counted). Start the
+         clock HERE, when recording really begins, and push the first
+         canvas frame immediately so the file starts at 00:00. */
+      if(!recState||recState.recorder!==recorder)return;
+      recState.startAt=Date.now();
+      recDrawFrame(true);
+      try{if(canvasTrack&&canvasTrack.requestFrame)canvasTrack.requestFrame();}catch(e){}
+      updateRecUI();
+      if(recState.pendingStop)setTimeout(()=>stopRecording(),350);
+    };
     recDrawFrame();
     recSyncAudioSources();
-    recorder.start(1000);
+    recorder.start(250);
     recState.timer=setInterval(()=>{
       recSyncAudioSources();updateRecUI();
     },500);
@@ -3850,9 +3917,18 @@ async function startRecording(){
 function stopRecording(){
   if(!recState)return;
   const rs=recState;
+  if(!rs.startAt){ /* still preparing: stop as soon as it really starts */
+    rs.pendingStop=true;toast("錄影準備中，馬上停止儲存");return;
+  }
+  rs.stopAt=Date.now();
   clearInterval(rs.timer);
   cancelAnimationFrame(rs.raf);
   recNotify(false);
+  /* final frame + flush, so the tail is not cut off either */
+  try{recDrawFrame(true);
+    if(rs.canvasTrack&&rs.canvasTrack.requestFrame)rs.canvasTrack.requestFrame();
+  }catch(e){}
+  try{if(rs.recorder.requestData)rs.recorder.requestData();}catch(e){}
   try{
     if(rs.recorder.state!=="inactive")rs.recorder.stop();
     else finishRecording();
@@ -4072,7 +4148,10 @@ async function finishRecording(){
   try{rs.stream.getTracks().forEach(t=>t.stop());}catch(e){}
   try{rs.audioCtx.close();}catch(e){}
   updateRecUI();
-  const durationMs=Math.max(0,Date.now()-rs.startAt);
+  /* duration = recorder really-starting (onstart) to stop press,
+     exactly what the badge counted */
+  const durationMs=rs.startAt
+    ?Math.max(0,(rs.stopAt||Date.now())-rs.startAt):0;
   const type=rs.ext==="mp4"?"video/mp4":"video/webm";
   let blob=new Blob(rs.chunks,{type:type});
   if(!blob.size){toast("錄影沒有錄到內容");return;}
@@ -4280,9 +4359,12 @@ function personSeatByName(name){
 function syncParticipantSeats(){
   if(!state||typeof participants==="undefined")return;
   participants.forEach(p=>{
-    if(p.placeholder||!p.name||p.seat===-1)return;
+    if(p.placeholder||!p.name)return;
     const seat=personSeatByName(p.name);
     if(seat!==null)p.seat=seat;
+    /* became a spectator: authoritative state wins over the stale
+       seat in their video display name, so the tile empties at once */
+    else if((state.spectators||[]).some(x=>x.name===p.name))p.seat=-1;
   });
 }
 function seatOccupant(seat){
@@ -4341,6 +4423,103 @@ function adoptMySeat(to){
   if(isMainHost())saveHostRoom();
   updateControlUI();syncLocalTile();publishMediaState();renderAll();
   toast("你已換到"+(to===0?"主持位":to+" 號座位"));
+}
+/* seated player <-> spectator, in-room without leaving:
+   改觀戰 releases the seat (tile back to 空位), camera off, chat/mic
+   still work; 坐回座位 takes an EMPTY seat only. Main/co-host rights
+   follow the person either way. Host state is the authority. */
+function adoptRole(toSeat){
+  if(!me)return;
+  toSeat=+toSeat;
+  if(me.seat===toSeat&&me.spectator===(toSeat===-1))return;
+  me.seat=toSeat;me.spectator=(toSeat===-1);
+  if(me.spectator){
+    localHand=false;
+    if(sharing){const pr=stopShare();if(pr&&pr.catch)pr.catch(()=>{});}
+    if(bgRunning)stopVirtualBackground(true); // bg choice kept for sitting back
+    localCamOff=true;setRawEnabled(localTracks.video,false);
+    deadMuted=false;micBeforeDead=null; // spectators may speak
+    setRawEnabled(localTracks.audio,!audioMuted&&auxMode!=="cam");
+  }else{
+    localCamOff=(auxMode==="mic");
+    setRawEnabled(localTracks.video,!localCamOff);
+    if(!localCamOff&&!trackAlive(localTracks.video)){
+      /* joined as spectator: no camera track yet, create it now */
+      recreateTrack("video").then(()=>{
+        setRawEnabled(localTracks.video,!localCamOff);
+        if(bgMode!=="none"&&!bgRunning)startVirtualBackground();
+        syncLocalTile();publishMediaState();updateToolbar();
+      }).catch(()=>{localCamOff=true;updateToolbar();
+        toast("鏡頭權限被擋住了，請在瀏覽器允許鏡頭後按鏡頭按鈕");});
+    }else if(bgMode!=="none"&&!bgRunning&&trackAlive(localTracks.video)){
+      startVirtualBackground();
+    }
+  }
+  try{if(jitsiConference)jitsiConference.setDisplayName(displayName(me.seat,me.name));}catch(e){}
+  saveLastRoom();
+  if(isMainHost())saveHostRoom();
+  updateControlUI();updateToolbar();syncLocalTile();publishMediaState();renderAll();
+  toast(me.spectator
+    ?"你已改觀戰：座位已釋放、不開鏡頭，可以聊天，按麥克風可以發言"
+    :"你已坐回"+(toSeat===0?"主持位":toSeat+" 號座位"));
+}
+function executeRoleChange(name,fromSeat,toSeat){
+  if(!isMainHost()||!state)return{ok:false,reason:"只有主持人能執行"};
+  normalizeState(state);syncParticipantSeats();
+  fromSeat=+fromSeat;toSeat=+toSeat;
+  const deny=reason=>{toast(reason);return{ok:false,reason:reason};};
+  if(toSeat===-1){
+    if(fromSeat<0)return deny("你已經是觀戰了");
+    const cur=personSeatByName(name);
+    if(cur===null)return deny("你不在座位上了");
+    materializeSeat(cur);
+    const person=extractPerson(cur);
+    if(!person)return deny("你不在座位上了");
+    const oldSpec=(state.spectators||[]).find(x=>x.name===name);
+    state.spectators=(state.spectators||[]).filter(x=>x.name!==name);
+    state.spectators.push({name:name,online:true,
+      deviceId:oldSpec?oldSpec.deviceId||"":"",
+      main:!!person.main,coHost:!!person.coHost,
+      alive:person.alive!==false,hand:false});
+    if(state.speaker===cur)state.speaker=null;
+    if(state.mainHost&&state.mainHost.name===name)state.mainHost.seat=-1;
+    movePersonKeys(name,cur,-1);
+    Object.values(state.deviceMedia||{}).forEach(v=>{
+      if(v&&v.name===name)v.camOff=true;});
+    aggregateMedia(-1,name);
+    fromSeat=cur;
+  }else{
+    if(fromSeat!==-1)return deny("你已經有座位了");
+    if(!(toSeat>=0&&toSeat<=state.mode))return deny("座位不正確，請重新選");
+    const occ=seatOccupant(toSeat);
+    if(occ)return deny((toSeat===0?"主持位":toSeat+" 號")+"已經是「"+occ.name+"」了，請選空位");
+    const sp=(state.spectators||[]).find(x=>x.name===name);
+    const merged=mergedSpectators().find(x=>x.name===name);
+    if(!sp&&!merged)return deny("你不在觀戰名單裡");
+    const flags=sp||merged;
+    state.spectators=(state.spectators||[]).filter(x=>x.name!==name);
+    placePerson(toSeat,{name:name,online:true,hand:false,
+      main:!!flags.main,coHost:!!flags.coHost,alive:flags.alive!==false});
+    if(state.mainHost&&state.mainHost.name===name)state.mainHost.seat=toSeat;
+    movePersonKeys(name,-1,toSeat);
+  }
+  hostChanged();
+  sendSync({type:"roleChanged",name:name,fromSeat:fromSeat,toSeat:toSeat});
+  if(me&&me.name===name)adoptRole(toSeat);
+  toast(toSeat===-1
+    ?displayName(fromSeat,name)+" 改觀戰，座位已釋放"
+    :name+" 坐回"+(toSeat===0?"主持位":toSeat+" 號座位"));
+  return{ok:true};
+}
+function requestRoleChange(toSeat){
+  if(!me||!state)return;
+  if(auxMode){toast("副裝置不能改觀戰／坐座位，請用主裝置操作");return;}
+  if(isMainHost())executeRoleChange(me.name,me.seat,toSeat);
+  else{
+    sendSync({type:"roleChangeRequest",fromSeat:me.seat,fromName:me.name,
+      toSeat:toSeat,deviceId:deviceId});
+    toast(toSeat===-1?"已送出改觀戰，等主持人同步":"已送出坐回座位，等主持人同步");
+  }
 }
 function executeSeatChange(from,to,opts){
   opts=opts||{};
@@ -4401,11 +4580,15 @@ function openSeatMove(fromSeat,mode){
   if(!me||!state)return;
   if(mode==="host"&&!canControl())return;
   seatMoveCtx={from:fromSeat,mode:mode};
-  const occ=seatOccupant(fromSeat);
-  $("seatMoveTitle").textContent=mode==="self"
+  const occ=fromSeat>=0?seatOccupant(fromSeat):null;
+  $("seatMoveTitle").textContent=mode==="sit"
+    ?"坐回座位（選一個空位）"
+    :mode==="self"
     ?"換座位（空位移動・有人交換）"
     :"調座位："+displayName(fromSeat,occ?occ.name:"");
-  $("seatMoveSub").textContent=mode==="self"
+  $("seatMoveSub").textContent=mode==="sit"
+    ?"主持位和號碼都可以選，只能坐空位；坐回去會開鏡頭。主持權限跟著人走，坐主持位不會自動變主持人。"
+    :mode==="self"
     ?"主持位和號碼都可以選：選空位是移動過去，選有人座位是直接跟他交換位置，不用離開房間。主持權限跟著人走，坐主持位不會自動變主持人。"
     :"主持位和號碼都可以選：選空位是移動過去，選有人的是跟他交換座位。主持權限跟著人走。";
   const grid=$("seatMoveGrid");grid.innerHTML="";
@@ -4414,16 +4597,25 @@ function openSeatMove(fromSeat,mode){
     const b=document.createElement("button");b.type="button";
     const label=seat===0?"主持位":seat+" 號";
     const sub=seat===fromSeat?"目前位置"
+      :mode==="sit"?(target?target.name+"・有人":"空位")
       :(target?target.name+"・交換":"空位");
     b.innerHTML=esc(label)+"<small>"+esc(sub)+"</small>";
-    b.disabled=(seat===fromSeat);
+    b.disabled=(seat===fromSeat)||(mode==="sit"&&!!target);
     if(!b.disabled)b.onclick=()=>{const ctx=seatMoveCtx;closeSeatMove();
-      if(ctx)requestSeatMove(ctx.from,seat,ctx.mode);};
+      if(!ctx)return;
+      if(ctx.mode==="sit")requestRoleChange(seat);
+      else requestSeatMove(ctx.from,seat,ctx.mode);};
     grid.appendChild(b);
   }
   $("seatMovePrompt").classList.remove("hidden");
 }
 $("swapSeatBtn").onclick=()=>{if(isSpectator()){toast("觀戰不占座位");return;}openSeatMove(me.seat,"self");};
+$("spectateToggleBtn").onclick=()=>{
+  if(!me||!state)return;
+  if(isSpectator())openSeatMove(-1,"sit");
+  else if(confirm("改成觀戰？你的座位會釋放、鏡頭會關掉，可以聊天、按麥克風發言。之後可以再坐回空位。"))
+    requestRoleChange(-1);
+};
 $("seatMoveCancelBtn").onclick=closeSeatMove;
 $("seatMovePrompt").onclick=e=>{if(e.target===$("seatMovePrompt"))closeSeatMove();};
 
@@ -4713,6 +4905,23 @@ function hostOnData(conn,data,via){
   }
   if(data.type==="hello"){
     const seat=+data.seat,name=String(data.name||"").slice(0,16);
+    /* stale hello after 改觀戰／坐回座位: point the device at its
+       current role instead of re-registering the old one */
+    const helloDev=String(data.deviceId||"");
+    const devKnownAt=s=>!!helloDev&&
+      ((state.devices&&state.devices[deviceKey(s,name)])||[])
+        .some(d=>d.id===helloDev);
+    if(name&&personSeatByName(name)!==null&&(data.spectator||seat===-1)&&
+       devKnownAt(personSeatByName(name))){
+      sendSync({type:"roleChanged",name:name,fromSeat:-1,
+        toSeat:personSeatByName(name)});
+      broadcast();return;
+    }
+    if(name&&seat>=0&&personSeatByName(name)===null&&
+       (state.spectators||[]).some(x=>x.name===name)&&devKnownAt(-1)){
+      sendSync({type:"roleChanged",name:name,fromSeat:seat,toSeat:-1});
+      broadcast();return;
+    }
     if(data.spectator||seat===-1){
       if(!name)return;
       const devId=String(data.deviceId||"");
@@ -4804,6 +5013,10 @@ function hostOnData(conn,data,via){
       {allowSwap:true,requesterName:String(data.fromName||"")});
     if(!r.ok)sendSync({type:"seatChangeDenied",
       targetName:String(data.fromName||""),reason:r.reason});
+  }else if(data.type==="roleChangeRequest"){
+    const r=executeRoleChange(String(data.fromName||""),+data.fromSeat,+data.toSeat);
+    if(!r.ok)sendSync({type:"roleChangeDenied",
+      targetName:String(data.fromName||""),reason:r.reason});
   }else if(data.type==="control"){
     if(isCoHostPerson(+data.fromSeat,String(data.fromName||""))||
        (state.spectators||[]).some(x=>x.name===data.fromName&&x.coHost&&!x.main)||
@@ -4891,6 +5104,11 @@ function guestOnData(data,via){
     else renderAll();
   }else if(data.type==="seatChangeDenied"){
     if(data.targetName===me.name)toast(data.reason||"換座位失敗，請再選一次");
+  }else if(data.type==="roleChanged"){
+    if(data.name===me.name)adoptRole(+data.toSeat);
+    else renderAll();
+  }else if(data.type==="roleChangeDenied"){
+    if(data.targetName===me.name)toast(data.reason||"改觀戰／坐座位失敗，請再試一次");
   }else if(data.type==="muteAll"){
     muteSelf();
   }else if(data.type==="mutePerson"){
@@ -4964,13 +5182,17 @@ function applyRemoteState(remote,wasSynced){
   state=normalizeState(remote);me.mode=state.mode;
   // seat was changed for us: adopt the new seat from authoritative state
   // even if the seatChanged notice was missed
-  let adopted=false;
-  if(wasSynced&&!isSpectator()){
+  let adopted=false,roleAdopt=null;
+  if(wasSynced){
     const cur=personSeatByName(me.name);
-    if(cur!==null&&cur!==me.seat){me.seat=cur;adopted=true;}
+    const inSpecs=(state.spectators||[]).some(x=>x.name===me.name);
+    if(!isSpectator()&&cur===null&&inSpecs)roleAdopt=-1; // became spectator
+    else if(isSpectator()&&cur!==null)roleAdopt=cur; // sat back into a seat
+    else if(!isSpectator()&&cur!==null&&cur!==me.seat){me.seat=cur;adopted=true;}
   }
   updateControlUI();
   renderAll();
+  if(roleAdopt!==null)adoptRole(roleAdopt);
   if(adopted){
     try{if(jitsiConference)jitsiConference.setDisplayName(displayName(me.seat,me.name));}catch(e){}
     saveLastRoom();syncLocalTile();publishMediaState();
@@ -5141,95 +5363,12 @@ function mergedSpectators(){
 function renderSeats(){
   const grid=$("seatGrid");grid.innerHTML="";
   const merged=mergedSeats();
+  /* Seat panel lists ONLY spectators now (user request): the host-seat
+     + 1..12 rows are gone. Per-player host actions (發言/出局/調座位/
+     關麥/踢出/共同主持/移交/音量) live on each tile's 「⋯」 menu;
+     換座位/改觀戰/坐回座位/全部復活 buttons stay at the top. */
   let occupied=0;
-  mergedHosts().forEach(h=>{
-    const div=document.createElement("div");
-    div.className="seat";
-    div.style.gridColumn="1 / -1";
-    const status=(h.online===false?"連線中斷":(h.main?"主主持（法官）":(isCoHostPerson(0,h.name)?"共同主持（法官）":"一般（已移交）")))+(h.auxDevices?"・含副裝置":"");
-    div.innerHTML='<div class="seat-top"><div class="badge">主</div>'+
-      '<div class="seat-name">'+esc(h.name)+'</div></div>'+
-      '<div class="seat-status">主持位・'+status+'</div>';
-    if(canControl()){
-      const btns=document.createElement("div");btns.className="seat-btns";
-      const mv=document.createElement("button");mv.type="button";mv.textContent="調座位";
-      mv.onclick=e=>{e.stopPropagation();openSeatMove(0,"host");};
-      btns.appendChild(mv);
-      if(!(me.seat===0&&me.name===h.name)){
-        const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
-        mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:0,name:h.name});};
-        btns.appendChild(mu);
-      }
-      if(!(me.seat===0&&me.name===h.name)&&!h.main){
-        const kb=document.createElement("button");kb.type="button";kb.textContent="踢出房間";
-        kb.onclick=e=>{e.stopPropagation();askKickPerson(0,h.name);};
-        btns.appendChild(kb);
-      }
-      if(isMainHost()&&!(me.seat===0&&me.name===h.name)&&h.online!==false){
-        const co=document.createElement("button");co.type="button";
-        const isCo=isCoHostPerson(0,h.name);
-        co.textContent=isCo?"取消共同主持":"設共同主持";
-        co.onclick=e=>{e.stopPropagation();setCoHost(0,h.name,!isCo);};
-        btns.appendChild(co);
-        const tr=document.createElement("button");tr.type="button";tr.textContent="移交主持";
-        tr.onclick=e=>{e.stopPropagation();openTransfer(0,h.name);};
-        btns.appendChild(tr);
-      }
-      div.appendChild(btns);
-    }
-    if(!(me&&me.seat===0&&me.name===h.name))div.appendChild(volumeRow(h.name));
-    grid.appendChild(div);
-  });
-  for(let n=1;n<=state.mode;n++){
-    const occ=merged[n];
-    if(occ)occupied++;
-    const div=document.createElement("div");
-    div.className="seat"+(state.speaker===n?" speaking":"")+(!occ?" empty":"")+(occ&&occ.alive===false?" dead":"");
-    let status;
-    if(!occ)status="空位";
-    else if(occ.alive===false)status="已出局";
-    else if(state.speaker===n)status="發言中";
-    else status=(occ.online===false?"連線中斷":(occ.main?"主主持":occ.coHost?"共同主持・存活":"存活"))+(occ.auxDevices?"・含副裝置":"");
-    div.innerHTML='<div class="seat-top"><div class="badge">'+n+'</div>'+
-      '<div class="seat-name">'+(occ?esc(occ.name):"空位")+'</div></div>'+
-      '<div class="seat-status">'+n+'號・'+status+'</div>';
-    if(canControl()&&occ){
-      const btns=document.createElement("div");btns.className="seat-btns";
-      const speak=document.createElement("button");speak.type="button";speak.textContent="發言";
-      speak.onclick=e=>{e.stopPropagation();setSpeaker(n,false);};
-      const dead=document.createElement("button");dead.type="button";
-      dead.textContent=occ.alive===false?"取消出局":"標記出局";
-      dead.onclick=e=>{e.stopPropagation();controlAction("toggleDead",{seat:n});};
-      const mv=document.createElement("button");mv.type="button";mv.textContent="調座位";
-      mv.onclick=e=>{e.stopPropagation();openSeatMove(n,"host");};
-      btns.appendChild(speak);btns.appendChild(dead);btns.appendChild(mv);
-      if(!(me.seat===n&&me.name===occ.name)){
-        const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
-        mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:n,name:occ.name});};
-        btns.appendChild(mu);
-      }
-      if(!(me.seat===n&&me.name===occ.name)&&!occ.main){
-        const kb=document.createElement("button");kb.type="button";kb.textContent="踢出房間";
-        kb.onclick=e=>{e.stopPropagation();askKickPerson(n,occ.name);};
-        btns.appendChild(kb);
-      }
-      if(isMainHost()&&!(me.seat===n&&me.name===occ.name)&&occ.online!==false){
-        const co=document.createElement("button");co.type="button";
-        co.textContent=occ.coHost?"取消共同主持":"設共同主持";
-        co.onclick=e=>{e.stopPropagation();setCoHost(n,occ.name,!occ.coHost);};
-        btns.appendChild(co);
-        const tr=document.createElement("button");tr.type="button";tr.textContent="移交主持";
-        tr.onclick=e=>{e.stopPropagation();openTransfer(n,occ.name);};
-        btns.appendChild(tr);
-      }
-      div.appendChild(btns);
-      div.style.cursor="pointer";div.title="點一下指定 "+n+" 號發言";
-      div.onclick=()=>setSpeaker(n,false);
-    }
-    if(occ&&!(me&&me.seat===n&&me.name===occ.name))
-      div.appendChild(volumeRow(occ.name));
-    grid.appendChild(div);
-  }
+  for(let n=1;n<=state.mode;n++)if(merged[n])occupied++;
   // spectators: listed separately, never counted as players
   const specs=mergedSpectators();
   const sdiv=document.createElement("div");
@@ -5248,6 +5387,12 @@ function renderSeats(){
       (x.micOff?"・🔇 麥克風關":"・🎤 麥克風開")+
       '<span class="spec-talk">'+(isTalking(-1,x.name)?"・🎤 講話中":"")+'</span></div>';
     const btns=document.createElement("div");btns.className="seat-btns";
+    if(me.seat===-1&&me.name===x.name){
+      const sit=document.createElement("button");sit.type="button";
+      sit.textContent="🪑 坐回座位";
+      sit.onclick=e=>{e.stopPropagation();openSeatMove(-1,"sit");};
+      btns.appendChild(sit);
+    }
     if(canControl()&&!(me.seat===-1&&me.name===x.name)){
       const mu=document.createElement("button");mu.type="button";mu.textContent="關麥";
       mu.onclick=e=>{e.stopPropagation();controlAction("mutePerson",{seat:-1,name:x.name});};
