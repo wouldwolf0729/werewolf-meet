@@ -2187,13 +2187,11 @@ function openTileMenu(el){
     b.className="tile-menu-item";b.textContent=label;b.disabled=!!disabled;
     b.onclick=e=>{e.stopPropagation();closeTileMenu();fn();};
     menu.appendChild(b);return b;};
-  const isHostPerson=!empty&&((occ&&occ.main)||(isSelf&&isMainHost()));
   if(!empty&&canControl()&&seat>=1)
     add("🎤 發言（指定發言者）",()=>setSpeaker(seat,false));
-  /* host settings only: mark out + revive all appear only on the host
-     person's own tile (host seat or player number); ordinary player
-     tiles never show them */
-  if(isHostPerson&&canControl()&&seat>=0)
+  /* permission-based: host/co-host clicking ANY tile (host or player)
+     gets all host actions; ordinary players get none of them */
+  if(!empty&&canControl()&&seat>=0)
     add(occ&&occ.alive===false?"♻ 復活（取消出局）":"💀 標示出局",
       ()=>controlAction("toggleDead",{seat:seat,name:name}));
   if(!empty&&canControl())
@@ -2207,7 +2205,7 @@ function openTileMenu(el){
     add(isCo?"取消共同主持":"設共同主持",()=>setCoHost(seat,name,!isCo));
     add("移交主持",()=>openTransfer(seat,name));
   }
-  if(isHostPerson&&canControl()){
+  if(canControl()){
     const anyDead=Object.values(mergedSeats()).some(o=>o&&o.alive===false)||
       mergedHosts().some(h=>h.alive===false);
     add("♻ 全部復活（淘汰畫面都拿掉）",()=>controlAction("reviveAll",{}),!anyDead);
