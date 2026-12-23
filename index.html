@@ -945,6 +945,8 @@ function normalizeState(st){
   if(typeof st.serverSince!=="number"||!st.serverSince)st.serverSince=Date.now();
   if(!st.media)st.media={};
   if(!st.police||typeof st.police!=="object")st.police={};
+  {let seenBadge=false;Object.keys(st.police).forEach(k=>{
+    if(st.police[k]==="badge"){if(seenBadge)delete st.police[k];else seenBadge=true;}});}
   if(!st.devices)st.devices={};
   if(!st.deviceMedia)st.deviceMedia={};
   if(st.seats[0]){ // legacy single host seat -> hosts list
@@ -2575,6 +2577,10 @@ function openTileMenu(el){
   }
   if(!empty&&canControl()&&seat>=1)
     add("🎤 發言（指定發言者）",()=>setSpeaker(seat,true));
+  if(!empty&&!isSelf&&seat>=1&&me.seat>=0){
+    const hasBadge=!!(state.police&&state.police[name]==="badge");
+    add(hasBadge?"🏅 已有警徽":"🏅 移交警徽",()=>transferBadge(seat,name),hasBadge);
+  }
   /* permission-based: host/co-host clicking ANY tile (host or player)
      gets all host actions; ordinary players get none of them */
   if(!empty&&canControl()&&seat>=0)
@@ -3637,17 +3643,35 @@ async function stopShare(){
 }
 /* sheriff status chooser (bottom-row slot that used to be share):
    上警/退水/警徽/空, shown at my tile bottom-right for everyone */
+function applyBadgeUnique(name){
+  normalizeState(state);
+  Object.keys(state.police).forEach(k=>{if(k!==name&&state.police[k]==="badge")delete state.police[k];});
+  state.police[name]="badge";
+}
+function transferBadge(seat,name){
+  if(!me||me.seat<0){toast("坐到座位才能移交警徽");return;}
+  if(seat<1||!name||name===me.name)return;
+  if(state&&state.police&&state.police[name]==="badge"){toast(displayName(seat,name)+" 已經有警徽了");return;}
+  if(isMainHost()){applyBadgeUnique(name);hostChanged();}
+  else{
+    sendSync({type:"transferBadge",fromSeat:me.seat,fromName:me.name,seat:seat,name:name});
+    if(state){applyBadgeUnique(name);renderVideo();updateToolbar();}
+  }
+  toast("警徽已移交給 "+displayName(seat,name));
+}
 function setMyPolice(v){
   if(!me||me.seat<1){toast("坐到玩家座位才能選上警／退水／警徽");return;}
   if(isMainHost()){
     normalizeState(state);
-    if(v)state.police[me.name]=v;else delete state.police[me.name];
+    if(v==="badge")applyBadgeUnique(me.name);
+    else if(v)state.police[me.name]=v;else delete state.police[me.name];
     hostChanged();
   }else{
     sendSync({type:"policeBadge",seat:me.seat,name:me.name,value:v});
     /* optimistic local display; host state broadcast confirms it */
     if(state){normalizeState(state);
-      if(v)state.police[me.name]=v;else delete state.police[me.name];
+      if(v==="badge")applyBadgeUnique(me.name);
+      else if(v)state.police[me.name]=v;else delete state.police[me.name];
       renderVideo();updateToolbar();}
   }
   toast(v==="up"?"已上警":v==="down"?"已退水":v==="badge"?"已標示警徽":"已清除（空）");
@@ -5652,8 +5676,18 @@ function hostOnData(conn,data,via){
     const occ=seat>=1?seatOccupant(seat):null;
     if(occ&&occ.name===name){
       normalizeState(state);
-      if(v)state.police[name]=v;else delete state.police[name];
+      if(v==="badge")applyBadgeUnique(name);
+      else if(v)state.police[name]=v;else delete state.police[name];
       hostChanged();
+    }
+  }else if(data.type==="transferBadge"){
+    const seat=+data.seat,name=String(data.name||"");
+    const fromSeat=+data.fromSeat,fromName=String(data.fromName||"");
+    const occ=seat>=1?seatOccupant(seat):null;
+    const fromOcc=fromSeat===0?mergedHosts().find(h=>h.name===fromName)
+      :(fromSeat>=1?seatOccupant(fromSeat):null);
+    if(occ&&occ.name===name&&fromOcc&&fromOcc.name===fromName&&name!==fromName){
+      applyBadgeUnique(name);hostChanged();
     }
   }else if(data.type==="dmChat"){
     handleDmChat(data);
