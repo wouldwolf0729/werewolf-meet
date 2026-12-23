@@ -415,6 +415,67 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   #sidebar{width:100%}
   #sidebar .panel{width:100%;max-width:900px;margin:0 auto}
 }
+
+/* ---------- manual orientation setting (手機版橫式/直式) ----------
+   body.force-portrait / body.force-landscape override the automatic
+   media queries so the chosen layout stays even if the phone is held
+   the other way. Auto = no class, follows the phone. */
+body.force-portrait{--barH:68px}
+body.force-portrait #topbar{height:44px;flex-basis:44px;padding:0 10px;gap:7px}
+body.force-portrait #topbar .title{font-size:15px}
+body.force-portrait #mobileBar{flex-basis:62px;padding:4px 14px}
+body.force-portrait #mobileTime{font-size:44px}
+body.force-portrait #mobileSpeaker{font-size:16px}
+body.force-portrait #buttonBar{gap:8px;padding:6px 8px calc(6px + env(safe-area-inset-bottom));overflow:visible}
+body.force-portrait #videoToolbar{flex:1 1 0;gap:8px}
+body.force-portrait #videoToolbar button{flex:1 1 0;min-width:0;font-size:23px;padding:4px 2px;border-radius:14px}
+body.force-portrait #videoToolbar button span{font-size:13px;letter-spacing:0}
+body.force-portrait #menuBtn{display:flex;flex:1 1 0;min-width:0;border-radius:14px;font-size:23px;padding:4px 2px;
+  flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.1}
+body.force-portrait #menuBtn span{font-size:13px;color:var(--muted);white-space:nowrap}
+body.force-portrait #menuBtn.on{background:var(--accent);color:#1a1400}
+body.force-portrait #menuBtn.on span{color:#5c4a00}
+body.force-portrait #tabbar{display:none}
+body.force-portrait #main{min-height:0}
+body.force-portrait #videoWrap{flex:1 1 auto;min-height:0}
+body.force-portrait #videoStage{min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+body.force-portrait #videoGrid{position:relative;inset:auto;min-height:100%;box-sizing:border-box;gap:6px;padding:6px}
+body.force-portrait .vtile{touch-action:pan-y;border-radius:10px;border-width:2px}
+body.force-portrait #moreMenu{display:none;position:fixed;left:0;right:0;bottom:var(--barH);z-index:25;
+  background:var(--bg2);border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+  box-shadow:0 -12px 40px #000c;padding:10px;grid-template-columns:1fr 1fr 1fr;gap:8px}
+body.force-portrait #moreMenu.open{display:grid}
+body.force-portrait #moreMenu button{min-height:62px;border-radius:14px;font-size:20px;font-weight:700;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15;padding:6px 2px}
+body.force-portrait #moreMenu button span{font-size:14px;color:var(--muted);white-space:nowrap}
+body.force-portrait #moreMenu button.on{background:var(--accent);color:#1a1400}
+body.force-portrait #moreMenu button.on span{color:#5c4a00}
+body.force-portrait #moreMenu button[data-tab]{font-size:17px}
+body.force-portrait #sidebar{position:fixed;left:0;right:0;bottom:var(--barH);z-index:20;
+  width:auto;margin:0;max-height:min(60dvh,calc(100dvh - var(--barH) - 8px));
+  transform:translateY(115%);visibility:hidden;display:flex;border-radius:18px 18px 0 0;box-shadow:none}
+body.force-portrait #sidebar.open{transform:translateY(0);visibility:visible;box-shadow:0 -12px 40px #000c}
+body.force-portrait #seatGrid{grid-template-columns:1fr 1fr 1fr}
+body.force-landscape{--barH:52px}
+body.force-landscape #topbar{height:42px;flex-basis:42px}
+body.force-landscape #mobileBar{flex-basis:44px;padding:2px 12px}
+body.force-landscape #mobileTime{font-size:30px}
+body.force-landscape #mobileSpeaker{font-size:15px}
+body.force-landscape #buttonBar{gap:3px;padding:4px 4px calc(4px + env(safe-area-inset-bottom));overflow-x:auto;overflow-y:hidden}
+body.force-landscape #videoToolbar{flex:62 1 0;gap:3px}
+body.force-landscape #videoToolbar button{flex:1 1 0;min-width:33px;font-size:16px;padding:2px 0;border-radius:10px}
+body.force-landscape #videoToolbar button span{font-size:8.5px;letter-spacing:-.5px}
+body.force-landscape #menuBtn{display:none}
+body.force-landscape #moreMenu{display:none}
+body.force-landscape #tabbar{display:flex;flex:38 1 0;gap:3px}
+body.force-landscape #tabbar button{min-width:40px;font-size:12.5px;border-radius:10px;padding:2px 0}
+body.force-landscape #videoStage{overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;touch-action:pan-y}
+body.force-landscape #videoGrid{position:relative;inset:auto;min-height:100%;box-sizing:border-box;gap:6px;padding:6px}
+body.force-landscape .vtile{touch-action:pan-y;border-radius:10px;border-width:2px}
+body.force-landscape #sidebar{position:fixed;left:0;right:0;bottom:var(--barH);z-index:20;
+  width:auto;margin:0;max-height:min(72dvh,calc(100dvh - var(--barH) - 8px));
+  transform:translateY(115%);visibility:hidden;display:flex;border-radius:18px 18px 0 0;box-shadow:none}
+body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;box-shadow:0 -12px 40px #000c}
 </style>
 </head>
 <body>
@@ -573,6 +634,13 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
           <option value="360">省流量 360p</option>
         </select>
         <div class="hint">自動會依人數和網路調整：講話的人和分享畫面保持清楚，其他小格自動降畫質保流暢，網路好再升回來。最高 720p（10–12 人用 1080p 容易卡）。</div>
+        <label for="orientSel">📱 手機版畫面方向</label>
+        <select id="orientSel">
+          <option value="auto">自動（跟著手機轉，預設）</option>
+          <option value="portrait">直式畫面（2 欄大格＋選單）</option>
+          <option value="landscape">橫式畫面（3 欄＋底部一排）</option>
+        </select>
+        <div class="hint">選直式或橫式後，就算手機拿反方向，畫面也維持你選的排版；選自動就跟著手機轉。設定會記住。</div>
         <label for="masterVol">🔊 總音量（聽別人的聲音）</label>
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
         <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，去「座位」面板拉他那列的音量到 0。設定會記住。</div>
@@ -1114,7 +1182,7 @@ $("copyLinkBtn").onclick=()=>copyText(inviteLink(),"邀請連結已複製，傳�
 /* phone portrait: opening the menu/panel auto-scrolls the video so the
    last row (9/10 or 11/12) shows fully above the overlay */
 function revealLastRowPortrait(){
-  if(typeof portraitMQ==="undefined"||!portraitMQ.matches)return;
+  if(typeof effPortrait!=="function"||!effPortrait())return;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     const stage=$("videoStage");
     if(stage)stage.scrollTop=stage.scrollHeight;
@@ -1146,6 +1214,26 @@ $("drawerClose").onclick=()=>{
    buttons; the rest move into a pull-up menu above the bar. Desktop and
    phone landscape keep the original single row. */
 const portraitMQ=window.matchMedia("(max-width:700px) and (orientation:portrait)");
+/* manual orientation: auto follows the phone; portrait/landscape force
+   that layout on phones even when held the other way (remembered) */
+let orientMode="auto";
+try{const o=localStorage.getItem("werewolf-meet-orient");
+  if(["auto","portrait","landscape"].includes(o))orientMode=o;}catch(e){}
+function phoneLike(){return Math.min(window.innerWidth,window.innerHeight)<=820;}
+function effPortrait(){
+  if(phoneLike()&&orientMode==="portrait")return true;
+  if(phoneLike()&&orientMode==="landscape")return false;
+  return portraitMQ.matches||(window.innerWidth<=700&&window.innerHeight>=window.innerWidth);
+}
+function effPhoneLandscape(){
+  if(effPortrait())return false;
+  if(phoneLike()&&orientMode==="landscape")return true;
+  return window.matchMedia("(orientation:landscape) and (max-height:520px)").matches;
+}
+function applyOrientClass(){
+  document.body.classList.toggle("force-portrait",phoneLike()&&orientMode==="portrait");
+  document.body.classList.toggle("force-landscape",phoneLike()&&orientMode==="landscape");
+}
 function closeMoreMenu(){
   $("moreMenu").classList.remove("open");
   $("menuBtn").classList.remove("on");
@@ -1156,7 +1244,8 @@ function arrangeBottomBar(){
   const tb=$("videoToolbar"),menu=$("moreMenu"),tabs=$("tabbar");
   const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn")]; // fullscreen lives only top-right of the video area
   const tabBtns=[...document.querySelectorAll("[data-tab]")];
-  if(portraitMQ.matches){
+  applyOrientClass();
+  if(effPortrait()){
     // bottom row order: mic, camera, menu, leave (all big)
     [$("micBtn"),$("camBtn"),$("menuBtn"),$("leaveVideoBtn")].forEach(b=>tb.appendChild(b));
     secondary.forEach(b=>menu.appendChild(b));
@@ -1196,6 +1285,23 @@ $("moreMenu").addEventListener("click",e=>{
 if(portraitMQ.addEventListener)portraitMQ.addEventListener("change",arrangeBottomBar);
 window.addEventListener("orientationchange",()=>setTimeout(arrangeBottomBar,60));
 arrangeBottomBar();
+let orientResizeT=null;
+window.addEventListener("resize",()=>{clearTimeout(orientResizeT);
+  orientResizeT=setTimeout(arrangeBottomBar,120);});
+(function(){
+  const sel=$("orientSel");if(!sel)return;
+  sel.value=orientMode;
+  sel.onchange=()=>{
+    if(!["auto","portrait","landscape"].includes(sel.value))return;
+    orientMode=sel.value;
+    try{localStorage.setItem("werewolf-meet-orient",orientMode);}catch(e){}
+    closeMoreMenuSilent();
+    arrangeBottomBar();
+    if(me)requestAnimationFrame(()=>renderVideo());
+    toast(orientMode==="auto"?"畫面方向：自動（跟著手機轉）":
+      orientMode==="portrait"?"畫面方向：直式畫面":"畫面方向：橫式畫面");
+  };
+})();
 
 /* ---------------- custom video grid (lib-jitsi-meet) ---------------- */
 const SERVER_CONFIG={
@@ -1604,12 +1710,14 @@ function layoutGrid(tiles,shareTile){
   const normal=tiles.filter(t=>t!==shareTile);
   const hostTiles=normal.filter(t=>t.seat===0&&t.kind==="camera").slice(0,1);
   const players=normal.filter(t=>!(t.seat===0&&t.kind==="camera"));
-  const phonePortrait=(typeof portraitMQ!=="undefined"&&portraitMQ.matches)||(window.innerWidth<=700&&window.innerHeight>=window.innerWidth); // by window: opening a panel shrinks stage height, tiles must stay portrait 2-col full size
+  const phonePortrait=(typeof effPortrait==="function")?effPortrait():
+    (window.innerWidth<=700&&window.innerHeight>=window.innerWidth); // by window: opening a panel shrinks stage height, tiles must stay portrait 2-col full size
   const phoneLandscape=!phonePortrait&&
-    window.matchMedia("(orientation:landscape) and (max-height:520px)").matches;
+    ((typeof effPhoneLandscape==="function")?effPhoneLandscape():
+     window.matchMedia("(orientation:landscape) and (max-height:520px)").matches);
   const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
   const ratioW=phonePortrait?4:16, ratioH=phonePortrait?3:9;
-  const scrollLayout=phonePortrait||(W>H&&H<520); // phone landscape scrolls up/down too
+  const scrollLayout=phonePortrait||phoneLandscape; // phone layouts scroll up/down (forced landscape too)
   let cols,playerRows,hostRows,tileW;
   if(phonePortrait){
     // phone portrait unchanged: host alone on top row, players 2 across
