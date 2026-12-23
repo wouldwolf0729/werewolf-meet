@@ -578,7 +578,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
   </div>
   <div class="home-note">
     <b>怎麼玩：</b>主持人建立房間後，把邀請連結或房間碼傳給朋友；每個人選自己的號碼加入，畫面上會顯示「號碼｜暱稱」。<br>
-    <b>主持人注意：</b>你的頁面要保持開啟，發言計時、座位和天黑／天亮才會同步給大家；切換 App 回來會自動重新連線。<br>
+    <b>主持人注意：</b>你的頁面要保持開啟，發言計時和座位才會同步給大家；切換 App 回來會自動重新連線。<br>
     <b>進房後：</b>麥克風預設是關閉的，輪到你發言再自己打開；鏡頭預設開啟。<br>
     <b>觀戰：</b>填房間碼後按「👀 觀戰加入」，不占座位、不開鏡頭，可以看、聊天，按麥克風可以發言（預設關麥）。
   </div>
@@ -674,10 +674,8 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         </div>
         <div id="hostControls">
           <div class="btn-row" style="margin-top:10px">
-            <button type="button" id="muteAllBtn">🔇 全員靜音</button>
-            <button type="button" class="blue" id="nightBtn">🌙 天黑請閉眼</button>
+            <button type="button" id="muteAllBtn" style="width:100%">🔇 全員靜音</button>
           </div>
-          <div class="hint">天黑會遮住所有人的視訊畫面並全員靜音；天亮後每個人要自己打開麥克風。</div>
           <div id="serverWrap">
           <label for="serverSel">視訊伺服器（畫面卡住時才切換，切換會重新連接幾秒）</label>
           <select id="serverSel">
@@ -716,7 +714,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <label for="masterVol">🔊 總音量（聽別人的聲音）</label>
         <div class="vol-row"><span>0</span><input type="range" id="masterVol" min="0" max="100" step="1" value="100"><span class="vol-val" id="masterVolVal">100%</span><button type="button" id="masterMuteBtn">靜音全部</button></div>
         <div class="hint">總音量拉到 0 就聽不到任何人；想只靜音某個人，點他畫面的「⋯」拉音量到 0（觀戰的人在「座位」面板拉）。設定會記住。</div>
-        <div class="hint hidden" id="controlGuestNote">全員靜音、天黑／天亮由主持人控制。</div>
+        <div class="hint hidden" id="controlGuestNote">全員靜音由主持人控制。</div>
         <div class="hint">⏺ 錄影：按下面「錄影」開始錄整個房間畫面＋所有人開麥的聲音（自己開麥才錄到自己，關麥的人錄不到），再按一次停止。電腦／平板版直接下載到「下載」資料夾，不跳儲存視窗；手機版才會跳出「儲存到手機影片」存進相簿（不支援的瀏覽器才改下載）。錄影紅點只有自己看得到。影片已補上長度資訊，下面的進度條可以拖。手機錄久了檔案會很大、也比較耗電。</div>
         <button type="button" id="chatSoundBtn" style="width:100%;margin-top:14px;padding:13px">🔔 聊天提醒聲：開</button>
         <button type="button" class="danger" id="leaveBtn" style="width:100%;margin-top:14px;padding:13px">離開房間</button>
@@ -4743,11 +4741,7 @@ function executeControl(action,pl){
     else{sendSync({type:"mutePerson",targetSeat:seat,targetName:nm});
       toast("已關閉 "+displayName(seat,nm)+" 的麥克風");}
   }
-  else if(action==="night"){
-    state.night=!state.night;
-    if(state.night){sendSync({type:"muteAll"});muteSelf();}
-    hostChanged();
-  }
+  else if(action==="night"){state.night=false;hostChanged();}
 }
 
 /* ---------------- transfer host （移交主持人） ----------------
@@ -4766,7 +4760,7 @@ function openTransfer(seat,name){
   if(seat===me.seat&&name===me.name)return;
   transferCtx={seat:seat,name:name};
   $("transferTitle").textContent="移交主持人給 "+displayName(seat,name)+"？";
-  $("transferSub").textContent="移交後對方取得主持權限（計時、調座位、全員靜音、標記出局、全部復活、天黑、踢出房間、切伺服器），同步也改由對方裝置主持。"+(seat===-1?"對方維持觀戰身分主持（不開鏡頭、不占座位）。":"")+"你變一般玩家（座位不變）或觀戰，之後對方也可以再移交回來。";
+  $("transferSub").textContent="移交後對方取得主持權限（計時、調座位、全員靜音、標記出局、全部復活、踢出房間、切伺服器），同步也改由對方裝置主持。"+(seat===-1?"對方維持觀戰身分主持（不開鏡頭、不占座位）。":"")+"你變一般玩家（座位不變）或觀戰，之後對方也可以再移交回來。";
   $("transferPrompt").classList.remove("hidden");
 }
 function closeTransfer(){$("transferPrompt").classList.add("hidden");transferCtx=null;}
@@ -5348,9 +5342,8 @@ function renderAll(){
     b.classList.toggle("on",+b.dataset.preset===state.timer.duration&&state.timer.label===b.dataset.label);
   });
   $("startPauseBtn").textContent=state.timer.running?"⏸ 暫停":"▶ 開始";
-  $("nightBtn").textContent=state.night?"☀ 天亮了":"🌙 天黑請閉眼";
-  $("nightBtn").className=state.night?"primary":"blue";
-  $("nightOverlay").classList.toggle("hidden",!state.night);
+  state.night=false;
+  $("nightOverlay").classList.add("hidden");
   if(isMainHost())$("serverSel").value=state.server;
   updateControlUI();
   renderSeats();tickTimer();renderVideo();
@@ -5573,13 +5566,6 @@ $("drawBtn").onclick=()=>controlAction("draw");
 
 /* ---------------- host controls ---------------- */
 $("muteAllBtn").onclick=()=>{muteEveryone();toast("已送出全員靜音");};
-$("nightBtn").onclick=()=>{
-  if(!canControl())return;
-  const goingNight=!state.night;
-  controlAction("night");
-  if(goingNight){muteSelf();toast("天黑請閉眼，全員已靜音");}
-  else toast("天亮了，請發言者自己打開麥克風");
-};
 $("serverSel").onchange=e=>{
   if(!isMainHost())return;
   state.server=e.target.value;state.serverSince=Date.now();delete failedServers[state.server];hostChanged();
