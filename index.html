@@ -112,6 +112,21 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile.empty-tile{background:#141b29;border-color:#232f47}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
+/* tile ... menu: mouse hover (desktop) or tap tile (phone) reveals ⋯ */
+.tile-menu-btn{position:absolute;top:6px;right:6px;z-index:9;width:38px;height:38px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.55);background:rgba(0,0,0,.6);color:#fff;font-size:22px;font-weight:900;
+  line-height:1;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .15s;padding:0}
+.vtile:hover .tile-menu-btn,.vtile:focus-within .tile-menu-btn,.vtile.show-menu-btn .tile-menu-btn{opacity:1;pointer-events:auto}
+#tileMenu{position:fixed;z-index:220;min-width:200px;max-width:min(280px,92vw);background:#1d2942;
+  border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 36px rgba(0,0,0,.65)}
+#tileMenu.hidden{display:none}
+.tile-menu-title{font-weight:900;font-size:16px;margin:2px 4px 8px;overflow-wrap:anywhere}
+.tile-menu-info{color:var(--muted);font-size:13px;margin:0 4px 8px;line-height:1.5}
+.tile-menu-item{display:block;width:100%;text-align:left;padding:11px 12px;margin:4px 0;border-radius:10px;
+  background:#2a3a5c;color:#fff;border:0;font-size:15px;font-weight:700;cursor:pointer}
+.tile-menu-item:hover,.tile-menu-item:active{background:#3a5078}
+.tile-menu-item:disabled{opacity:.45;cursor:default}
+#tileMenu .vol-row{margin-top:8px}
 .vtile .name-pill{position:absolute;left:2.6cqw;bottom:2.6cqw;z-index:4;max-width:calc(100% - 5.2cqw);
   background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-size:clamp(11px,5cqw,16px);font-weight:700;padding:4px 10px;padding:1.3cqw 3.3cqw;border-radius:999px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -745,6 +760,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <button type="button" id="seatMoveCancelBtn">取消</button>
     </div>
   </div>
+  <div id="tileMenu" class="hidden"></div>
   <div id="toast"></div>
 </div>
 <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
@@ -1798,8 +1814,17 @@ function buildTile(p){
   el.dataset.pid=p.id;
   el.innerHTML='<div class="avatar"><div class="circle"></div></div>'+
     '<div class="seat-badge"><span class="badge-num"></span></div><div class="hand-badge hidden">✋</div>'+
+    '<button type="button" class="tile-menu-btn" aria-label="更多操作" title="更多操作">⋯</button>'+
     '<div class="name-pill"></div>'+
     '<div class="dead-overlay hidden"><div class="dead-name"></div><div class="dead-stamp">淘汰</div></div>';
+  const menuBtn=el.querySelector(".tile-menu-btn");
+  menuBtn.onclick=e=>{e.stopPropagation();openTileMenu(el);};
+  el.addEventListener("click",()=>{
+    document.querySelectorAll(".vtile.show-menu-btn").forEach(x=>{if(x!==el)x.classList.remove("show-menu-btn");});
+    el.classList.add("show-menu-btn");
+    clearTimeout(el._menuBtnTimer);
+    el._menuBtnTimer=setTimeout(()=>el.classList.remove("show-menu-btn"),3500);
+  });
   p.el=el;
   if(p.videoTrack)attachVideo(p);
   if(p.audioTrack)attachAudio(p);
@@ -2135,6 +2160,70 @@ function stopTalkPolling(){
   talkAnalysers.forEach(rec=>{try{rec.source.disconnect();}catch(e){}});
   talkAnalysers.clear();
 }
+/* ---- tile ⋯ menu beside the tile ---- */
+let tileMenuSeat=null;
+function closeTileMenu(){const m=$("tileMenu");if(m)m.classList.add("hidden");tileMenuSeat=null;}
+function openTileMenu(el){
+  if(!me||!state||!el)return;
+  const seat=el.dataset.seat===""?null:+el.dataset.seat;
+  const name=el.dataset.pname||"";
+  const empty=el.dataset.empty==="1"||!name||name==="空位";
+  const menu=$("tileMenu");menu.innerHTML="";
+  tileMenuSeat=seat;
+  const title=document.createElement("div");title.className="tile-menu-title";
+  title.textContent=empty?((seat===0?"主持位":seat+"號")+"・空位"):displayName(seat,name);
+  menu.appendChild(title);
+  const occ=empty?null:(seat===0?mergedHosts().find(h=>h.name===name):mergedSeats()[seat]);
+  const isSelf=!empty&&me.seat===seat&&me.name===name;
+  const info=document.createElement("div");info.className="tile-menu-info";
+  info.textContent=empty?"目前沒有人坐這格。"
+    :(seat===0?(occ&&occ.main?"主主持（法官）":isCoHostPerson(0,name)?"共同主持（法官）":"主持位")
+      :((occ&&occ.alive===false)?"已出局":(state.speaker===seat?"發言中":"存活"))+
+       ((occ&&occ.main)?"・主主持":(occ&&occ.coHost)?"・共同主持":""));
+  menu.appendChild(info);
+  const add=(label,fn,disabled)=>{
+    const b=document.createElement("button");b.type="button";
+    b.className="tile-menu-item";b.textContent=label;b.disabled=!!disabled;
+    b.onclick=e=>{e.stopPropagation();closeTileMenu();fn();};
+    menu.appendChild(b);return b;};
+  if(!empty&&canControl()&&seat>=1){
+    add("🎤 發言（指定發言者）",()=>setSpeaker(seat,false));
+    add(occ&&occ.alive===false?"♻ 復活（取消出局）":"💀 出局（標記出局）",
+      ()=>controlAction("toggleDead",{seat:seat}));
+  }
+  if(!empty&&canControl())
+    add("🔀 調座位",()=>openSeatMove(seat,"host"));
+  else if(isSelf&&seat>=0)
+    add("🔀 換座位",()=>openSeatMove(seat,"self"));
+  if(!empty&&canControl()&&!isSelf)
+    add("🔇 關麥",()=>controlAction("mutePerson",{seat:seat,name:name}));
+  if(!empty&&isMainHost()&&!isSelf&&(!occ||occ.online!==false)){
+    const isCo=isCoHostPerson(seat,name);
+    add(isCo?"取消共同主持":"設共同主持",()=>setCoHost(seat,name,!isCo));
+    add("移交主持",()=>openTransfer(seat,name));
+  }
+  /* host tile menu extra: revive everyone */
+  if(seat===0&&canControl()){
+    const anyDead=Object.values(mergedSeats()).some(o=>o&&o.alive===false);
+    add("♻ 全部復活（淘汰畫面都拿掉）",()=>controlAction("reviveAll",{}),!anyDead);
+  }
+  if(!empty&&!isSelf)menu.appendChild(volumeRow(name));
+  menu.classList.remove("hidden");
+  /* place beside the tile, clamped to the screen */
+  const r=el.getBoundingClientRect();
+  const mw=menu.offsetWidth,mh=menu.offsetHeight;
+  let x=r.right+8;if(x+mw>window.innerWidth-8)x=r.left-mw-8;
+  if(x<8)x=Math.max(8,window.innerWidth-mw-8);
+  let y=r.top;if(y+mh>window.innerHeight-8)y=window.innerHeight-mh-8;
+  if(y<8)y=8;
+  menu.style.left=x+"px";menu.style.top=y+"px";
+}
+document.addEventListener("click",e=>{
+  const m=$("tileMenu");
+  if(m&&!m.classList.contains("hidden")&&!m.contains(e.target)&&
+     !(e.target.closest&&e.target.closest(".tile-menu-btn")))closeTileMenu();
+});
+window.addEventListener("resize",closeTileMenu);
 function renderVideo(){
   if(!me)return;
   const grid=$("videoGrid");
