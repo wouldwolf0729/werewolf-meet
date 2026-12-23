@@ -2970,9 +2970,14 @@ function bgResizeCanvas(){
   if(bgCanvas.width!==sz.w||bgCanvas.height!==sz.h){
     bgCanvas.width=sz.w;bgCanvas.height=sz.h;
     bgPerson.width=sz.w;bgPerson.height=sz.h;
-    if(bgMask){bgMask.width=sz.w;bgMask.height=sz.h;}
+    /* mask work canvases stay small (384x216): the model mask is only
+       256px anyway, and the alpha binarisation below runs per pixel,
+       so small keeps phones smooth; upscaling to full size feathers
+       the edge by ~3px */
+    const mw=sz.h>=720?384:320,mh=Math.round(mw*9/16);
+    if(bgMask){bgMask.width=mw;bgMask.height=mh;}
     if(bgMaskExp){bgMaskExp.width=sz.w;bgMaskExp.height=sz.h;}
-    if(bgMaskPrev){bgMaskPrev.width=sz.w;bgMaskPrev.height=sz.h;}
+    if(bgMaskPrev){bgMaskPrev.width=mw;bgMaskPrev.height=mh;}
     bgMaskHasPrev=false;
   }
 }
@@ -3110,32 +3115,43 @@ function bgOnResults(res){
   pc.clearRect(0,0,w,h);
   bgDrawCover(pc,res.image,w,h);
   if(res.segmentationMask&&bgMaskCtx&&bgMaskExpCtx){
-    /* Least-eating edge balance (2026-12-23, user: face/hand still eaten
-       by the castle background; make it eat the person/objects as little
-       as possible). Erosion is gone entirely. Instead the raw mask is
-       RECOVERED three ways, all canvas alpha compositing (no per-pixel
-       JS, so phones do not stutter):
-       1. Alpha boost: drawing the mask over itself maps a -> 2a-a^2, so
-          semi-transparent eaten areas (face a~0.4, fingers a~0.25) come
-          back to ~0.64 / ~0.44+ before neighbours help, while the faint
-          bright-wall halo (a~0.05) only reaches ~0.1 and stays invisible
-          against a dark scene.
-       2. Gentle dilation: the mask shifted ~2px in 4 directions at 50%
-          fills notches the model cut into hands/objects and rounds the
-          edge back out to (slightly past) the true outline.
-       3. Temporal fill: last frame's RAW mask at 40% covers one-frame
-          dropouts/holes in the face; raw (not boosted) is stored, so it
-          cannot creep/grow frame after frame, and a fast-moving hand
-          leaves at most a one-frame 40% ghost. */
-    const mc=bgMaskCtx;
+    /* Strong binarisation (2026-12-23, user: whole person translucent/
+       foggy on the castle background, face eaten). The old alpha-boost
+       (mask drawn over itself x6) still left weak-model areas at
+       alpha ~0.5, so the castle showed through the body. Now the mask
+       is remapped per pixel on the small work canvas with a steep
+       curve: alpha <=0.02 -> 0, >=0.13 -> 1 (fully solid person),
+       smoothstep between. The low 0.13 cut also expands the outline
+       a few px past the model's 0.5 edge, which is what stops the
+       face/fingers being eaten; the faint bright-wall halo sits
+       under 0.02 and is cut to zero; a slightly stronger halo pixel
+       stays under ~25% alpha in a 1-2px ring, far less visible than
+       a translucent body.
+       Upscaling 384->1280 feathers only the outermost ~3px.
+       Temporal fill: last frame's binarised mask at 70% under the
+       current one covers one-frame face holes (a fast hand leaves at
+       most a one-frame 70% ghost). Tiny 2px dilation at 35% rounds
+       notches. This is as close to Meet as a free in-browser model
+       gets; Meet's own model/hardware still wins on hair strands. */
+    const mc=bgMaskCtx,mw=bgMask.width,mh=bgMask.height;
     mc.save();
     mc.globalCompositeOperation="source-over";
-    mc.clearRect(0,0,w,h);
+    mc.clearRect(0,0,mw,mh);
     try{mc.filter="none";}catch(e){}
     mc.imageSmoothingEnabled=true;
     try{mc.imageSmoothingQuality="high";}catch(e){}
-    bgDrawCover(mc,res.segmentationMask,w,h,res.image);
+    bgDrawCover(mc,res.segmentationMask,mw,mh,res.image);
     mc.restore();
+    try{
+      const id=mc.getImageData(0,0,mw,mh),px=id.data;
+      for(let i=3;i<px.length;i+=4){
+        const a=px[i];
+        if(a<=6)px[i]=0;
+        else if(a>=32)px[i]=255;
+        else{const t=(a-6)/26;px[i]=Math.round(255*t*t*(3-2*t));}
+      }
+      mc.putImageData(id,0,0);
+    }catch(e){/* tainted/old browser: fall through with the raw mask */}
     const ec=bgMaskExpCtx;
     ec.save();
     ec.globalCompositeOperation="source-over";
@@ -3143,37 +3159,23 @@ function bgOnResults(res){
     try{ec.filter="none";}catch(e){}
     ec.imageSmoothingEnabled=true;
     try{ec.imageSmoothingQuality="high";}catch(e){}
-    ec.globalAlpha=1;
-    /* Face-protection boost x6 (2026-12-23, user: face edge still
-       translucent/eaten on castle and warm backgrounds):
-       a -> 1-(1-a)^6, so a weak face edge a~0.1 recovers to ~0.47
-       before dilation/temporal fill push it higher, a~0.2 to ~0.74
-       and a~0.4 to ~0.95; a faint halo a~0.05 reaches ~0.26, a
-       slight edge the user accepted over an eaten face. */
-    ec.drawImage(bgMask,0,0);
-    ec.drawImage(bgMask,0,0);
-    ec.drawImage(bgMask,0,0);
-    ec.drawImage(bgMask,0,0);
-    ec.drawImage(bgMask,0,0);
-    ec.drawImage(bgMask,0,0);
-    const d=Math.max(2,Math.round(h/180)); /* ~4px at 720p, ~3px phone */
-    ec.globalAlpha=0.65;
-    ec.drawImage(bgMask,d,0);ec.drawImage(bgMask,-d,0);
-    ec.drawImage(bgMask,0,d);ec.drawImage(bgMask,0,-d);
-    ec.drawImage(bgMask,d,d);ec.drawImage(bgMask,-d,d);
-    ec.drawImage(bgMask,d,-d);ec.drawImage(bgMask,-d,-d);
     if(bgMaskHasPrev&&bgMaskPrev){
-      ec.globalAlpha=0.65;
-      ec.drawImage(bgMaskPrev,0,0); /* temporal fill for face holes */
-      ec.drawImage(bgMaskPrev,0,0);
+      ec.globalAlpha=0.7;
+      ec.drawImage(bgMaskPrev,0,0,w,h); /* temporal fill for face holes */
     }
+    ec.globalAlpha=1;
+    ec.drawImage(bgMask,0,0,w,h);
+    const d=2;
+    ec.globalAlpha=0.35;
+    ec.drawImage(bgMask,d,0,w,h);ec.drawImage(bgMask,-d,0,w,h);
+    ec.drawImage(bgMask,0,d,w,h);ec.drawImage(bgMask,0,-d,w,h);
     ec.globalAlpha=1;
     ec.restore();
     if(bgMaskPrevCtx){
       bgMaskPrevCtx.save();
       bgMaskPrevCtx.globalCompositeOperation="source-over";
-      bgMaskPrevCtx.clearRect(0,0,w,h);
-      bgMaskPrevCtx.drawImage(bgMask,0,0); /* store RAW mask only */
+      bgMaskPrevCtx.clearRect(0,0,mw,mh);
+      bgMaskPrevCtx.drawImage(bgMask,0,0); /* store binarised mask */
       bgMaskPrevCtx.restore();
       bgMaskHasPrev=true;
     }
