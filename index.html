@@ -3642,19 +3642,20 @@ function recDrawFrame(){
     const normal=tiles;
     const mode=(state&&state.mode)||12;
     const cols=mode>10?5:4;
-    const gap=8,pad=10;
-    let top=barH+pad;
+    const gap=6,pad=8;
     // mirror the desktop/tablet grid: 12p host/1/2/3/4, 5-8 under 1-4,
-    // 9-12 under 5-8; 10p host/1/2/3, 4/5/6/7, 8/9/10 centered
+    // 9-12 under 5-8; 10p host/1/2/3, 4/5/6/7, 8/9/10 centered.
+    // Recording tiles stretch taller to fill the whole canvas height
+    // (user 2026-12-23: recorded tiles were small with big black bars);
+    // video inside is cover-cropped, never distorted.
     const rowCounts=mode>10?[5,4,4]:[4,4,Math.max(0,normal.length-8)];
     const rows=rowCounts.length;
-    const availH=H-top-pad;
-    let tw=(W-pad*2-gap*(cols-1))/cols;
-    let th=tw*9/16;
-    if(th*rows+gap*(rows-1)>availH){
-      th=(availH-gap*(rows-1))/rows;tw=th*16/9;
-    }
+    const availH=H-barH-pad*2;
+    const tw=(W-pad*2-gap*(cols-1))/cols;
+    const th=(availH-gap*(rows-1))/rows;
     const gridW=cols*tw+(cols-1)*gap;
+    const gridH=rows*th+(rows-1)*gap;
+    const top=barH+(H-barH-gridH)/2; // centered vertically
     let recIdx=0;
     rowCounts.forEach((rowCount,row)=>{
       const offset=mode>10?(row===0?0:1):(cols-rowCount)/2;
