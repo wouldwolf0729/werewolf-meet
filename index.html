@@ -334,7 +334,10 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
   border:2px solid rgba(255,255,255,.85);box-shadow:0 2px 8px rgba(0,0,0,.65);white-space:nowrap}
 .vtile .police-badge[data-v="up"]{background:rgba(37,99,235,.92)}
 .vtile .police-badge[data-v="down"]{background:rgba(75,85,99,.92)}
-.vtile .police-badge[data-v="badge"]{background:rgba(180,83,9,.95);color:#fff7d6;border-color:#f5c542}
+.vtile .police-badge[data-v="badge"]{background:transparent;border:0;box-shadow:none;padding:0;
+  width:clamp(34px,11cqw,52px);height:clamp(34px,11cqw,52px)}
+.vtile .police-badge svg{display:block;width:100%;height:100%;
+  filter:drop-shadow(0 2px 5px rgba(0,0,0,.75))}
 #policeMenu{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--barH) + 10px);
   z-index:60;background:#1d2942;border:1px solid var(--line);border-radius:16px;padding:12px;
   box-shadow:0 12px 36px rgba(0,0,0,.65);width:min(420px,94vw)}
@@ -2602,6 +2605,15 @@ document.addEventListener("click",e=>{
      !(e.target.closest&&e.target.closest(".tile-menu-btn")))closeTileMenu();
 });
 /* (tile menu closes in the debounced resize handler below) */
+/* gold sheriff badge icon (tile bottom-right, replaces the 警徽 text pill) */
+const POLICE_BADGE_SVG='<svg viewBox="0 0 64 64" role="img" aria-label="警徽">'
+ +'<polygon points="22,34 14,58 24,52 30,60 34,38" fill="#b91c1c" stroke="#7f1d1d" stroke-width="1.5"/>'
+ +'<polygon points="42,34 50,58 40,52 34,60 30,38" fill="#1d4ed8" stroke="#1e3a8a" stroke-width="1.5"/>'
+ +'<circle cx="32" cy="26" r="21" fill="#f5c542" stroke="#92400e" stroke-width="2.5"/>'
+ +'<circle cx="32" cy="26" r="16.5" fill="#fbbf24" stroke="#fff3c4" stroke-width="1.6"/>'
+ +'<polygon points="32,13 35.6,21.2 44.4,21.6 37.6,27.2 39.8,35.8 32,31 24.2,35.8 26.4,27.2 19.6,21.6 28.4,21.2" fill="#fff7d6" stroke="#92400e" stroke-width="1.4" stroke-linejoin="round"/>'
+ +'<circle cx="32" cy="25.5" r="4.2" fill="#d97706" stroke="#92400e" stroke-width="1.2"/>'
+ +'</svg>';
 function renderVideo(){
   if(!me)return;
   const grid=$("videoGrid");
@@ -2642,7 +2654,10 @@ function renderVideo(){
     const pb=el.querySelector(".police-badge");
     const pv=(!p.empty&&p.seat>=1&&state&&state.police)?state.police[p.name]:"";
     const ptxt=pv==="up"?"上警":pv==="down"?"退水":pv==="badge"?"警徽":"";
-    if(pb){pb.textContent=ptxt;pb.dataset.v=pv||"";pb.classList.toggle("hidden",!ptxt||dead);}
+    if(pb){const phtml=pv==="badge"?POLICE_BADGE_SVG:ptxt;
+      if(pb._html!==phtml){pb._html=phtml;pb.innerHTML=phtml;}
+      pb.title=ptxt;pb.setAttribute("aria-label",ptxt);
+      pb.dataset.v=pv||"";pb.classList.toggle("hidden",!ptxt||dead);}
     if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
     pill.style.display=(dead||p.empty)?"none":"";
     const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
@@ -4190,10 +4205,31 @@ function recDrawTile(c,x,y,w,h,t){
   }
   {const pv=(!t.empty&&t.seat>=1&&state&&state.police)?state.police[t.name]:"";
    const ptxt=pv==="up"?"上警":pv==="down"?"退水":pv==="badge"?"警徽":"";
-   if(ptxt&&!dead){
+   if(ptxt&&!dead&&pv==="badge"){
+     /* gold sheriff badge icon, same as the tile (no text) */
+     const bs2=Math.max(34,Math.min(58,h*0.34)),bx=x+w-bs2-6,by=y+h-bs2-6,u2=bs2/64;
+     c.save();c.translate(bx,by);c.scale(u2,u2);
+     c.shadowColor="rgba(0,0,0,.7)";c.shadowBlur=4;c.shadowOffsetY=2;
+     const ribbon=(pts,fill,stroke)=>{c.beginPath();pts.forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));
+       c.closePath();c.fillStyle=fill;c.fill();c.strokeStyle=stroke;c.lineWidth=1.5;c.stroke();};
+     ribbon([[22,34],[14,58],[24,52],[30,60],[34,38]],"#b91c1c","#7f1d1d");
+     ribbon([[42,34],[50,58],[40,52],[34,60],[30,38]],"#1d4ed8","#1e3a8a");
+     c.beginPath();c.arc(32,26,21,0,Math.PI*2);c.fillStyle="#f5c542";c.fill();
+     c.strokeStyle="#92400e";c.lineWidth=2.5;c.stroke();
+     c.beginPath();c.arc(32,26,16.5,0,Math.PI*2);c.fillStyle="#fbbf24";c.fill();
+     c.strokeStyle="#fff3c4";c.lineWidth=1.6;c.stroke();
+     c.shadowColor="transparent";
+     c.beginPath();
+     [[32,13],[35.6,21.2],[44.4,21.6],[37.6,27.2],[39.8,35.8],[32,31],[24.2,35.8],[26.4,27.2],[19.6,21.6],[28.4,21.2]]
+       .forEach((q,i)=>i?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1]));
+     c.closePath();c.fillStyle="#fff7d6";c.fill();c.strokeStyle="#92400e";c.lineWidth=1.4;c.stroke();
+     c.beginPath();c.arc(32,25.5,4.2,0,Math.PI*2);c.fillStyle="#d97706";c.fill();
+     c.strokeStyle="#92400e";c.lineWidth=1.2;c.stroke();
+     c.restore();
+   }else if(ptxt&&!dead){
      c.font="900 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
      const tw2=c.measureText(ptxt).width+18,ph2=Math.max(22,h*0.14);
-     c.fillStyle=pv==="up"?"rgba(37,99,235,.92)":pv==="down"?"rgba(75,85,99,.92)":"rgba(180,83,9,.95)";
+     c.fillStyle=pv==="up"?"rgba(37,99,235,.92)":"rgba(75,85,99,.92)";
      if(c.roundRect){c.beginPath();c.roundRect(x+w-tw2-6,y+h-ph2-6,tw2,ph2,ph2/2);c.fill();}
      else c.fillRect(x+w-tw2-6,y+h-ph2-6,tw2,ph2);
      c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
