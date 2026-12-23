@@ -1802,15 +1802,23 @@ function applyReceiverConstraints(){
     }
   },60);
 }
-/* frozen/black-tile watchdog (strengthened): checks every 250ms.
-   - paused / no frame / zero size (black tile): force re-attach after
-     ~0.7s, retry every ~2s, re-ask the bridge without source filter.
-   - frames stop advancing ~1s: force re-attach.
-   - picture suddenly goes pixel-black while frames still advance
-     (was bright seconds ago, now near-zero brightness twice): force
-     re-attach once, then require a bright picture again before the
-     next pixel-black recovery (a genuinely dark room never loops).
-   Camera-off, out-overlay, night and background states are skipped. */
+/* frozen/black-tile watchdog: checks every 200ms, recovery starts
+   within ~0.5-1s (user 2026-12-24) without flicker:
+   - paused / no frame / zero size (tile already black): ask the
+     bridge again at once, force re-attach that one tile after
+     ~0.4s. Re-attaching a black tile cannot flash a good picture.
+   - pixel-black while frames advance: sampled every ~0.4s, two
+     near-zero readings (~0.4-0.8s) re-attach that tile only.
+   - frozen last frame (picture still visible): at ~0.5s only
+     play()+bridge re-ask (no detach, no black flash); detach+
+     re-attach only if still frozen at ~0.9s, so brief network
+     jitter that resumes by itself never flashes.
+   - anti-freeze: many dropped frames drop the quality layer
+     early, before decoding falls behind into a visible freeze.
+   Camera-off, out-overlay, night and background states are skipped.
+   Honest limit: if the network/server itself is dead or the other
+   phone stopped sending, no local trick can paint a picture in
+   0.5s; recovery then waits for frames/keyframe to arrive. */
 const frozenWatch=new Map();
 let foregroundGraceUntil=0; // after returning from background, decoders/ICE need a few seconds; detach+reattach during that window is what made the whole grid flash black repeatedly (user 2026-12-24)
 let lastLayoutChangeAt=0; // resize/fullscreen transitions pause frames briefly
@@ -1831,8 +1839,10 @@ setInterval(()=>{
   const now=Date.now();
   if(!me||!conferenceJoined||document.visibilityState!=="visible"||
      (state&&state.night)){frozenWatch.clear();return;}
-  if(now-lastLayoutChangeAt<900)return;
-  if(now<foregroundGraceUntil){frozenWatch.clear();
+  if(now-lastLayoutChangeAt<500)return;
+  if(now<foregroundGraceUntil){/* keep the seeded baselines: the
+       frozen check then fires ~0.9s after return, not 0.9s after
+       the grace window ends */
     participants.forEach(p=>{const v=p.el&&p.el.querySelector("video");
       if(v&&v.paused){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}});
     return;}
@@ -1871,16 +1881,18 @@ setInterval(()=>{
         frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:prevB?prevB.cool||0:0,
           blackSince:now,tries:prevB?prevB.tries||0:0});
         if(v){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
+        if(!p.isLocal){receiverFallbackUntil=now+30000;lastReceiverKey="";
+          receiverForceNext=true;applyReceiverConstraints();}
         return;
       }
-      if(now-prevB.blackSince>=900&&now>=(prevB.cool||0)){
+      if(now-prevB.blackSince>=400&&now>=(prevB.cool||0)){
         attachVideo(p,true);
         receiverFallbackUntil=now+30000;lastReceiverKey="";receiverForceNext=true;
         applyReceiverConstraints();
         if((prevB.tries||0)>=1)renderVideo();
         const tr=(prevB.tries||0)+1;
         frozenWatch.set(p.id,{t:0,frames:null,since:now,
-          cool:now+(tr<=1?3000:tr===2?5000:8000),
+          cool:now+(tr<=1?2000:tr===2?4000:8000),
           blackSince:now,tries:tr});
       }
       return;
@@ -1899,14 +1911,14 @@ setInterval(()=>{
         const q=v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality();
         if(q&&prev.drop!==undefined&&frames!==null&&prev.frames!==null){
           const dFrames=frames-prev.frames,dDrop=q.droppedVideoFrames-prev.drop;
-          if(dFrames>=30&&dDrop/dFrames>0.25&&qualityMode==="auto"&&
+          if(dFrames>=20&&dDrop/dFrames>0.15&&qualityMode==="auto"&&
              Date.now()>=poorQualityUntil){
             poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
           }
         }
         let brightAt=prev.brightAt||0,blackPx=prev.blackPx||0,
             pxCool=prev.pxCool||0,sampleAt=prev.sampleAt||0;
-        if(!p.isLocal&&now-sampleAt>=1000){
+        if(!p.isLocal&&now-sampleAt>=400){
           sampleAt=now;
           const luma=sampleLuma(v);
           if(luma>18){brightAt=now;blackPx=0;prev.pxTries=0;}
@@ -1916,7 +1928,10 @@ setInterval(()=>{
                Only this tile re-attaches; cooldown grows so a truly
                dark room does not flash in a loop. */
             blackPx++;
-            if(blackPx>=3&&now>=pxCool){
+            if(blackPx===1){receiverFallbackUntil=now+30000;
+              lastReceiverKey="";receiverForceNext=true;
+              applyReceiverConstraints();}
+            if(blackPx>=2&&now>=pxCool){
               attachVideo(p,true);
               receiverFallbackUntil=now+30000;lastReceiverKey="";receiverForceNext=true;
               applyReceiverConstraints();
@@ -1937,11 +1952,19 @@ setInterval(()=>{
       }
       return;
     }
-    if(now-prev.since>=2500&&now>=(prev.cool||0)){
-      /* anti-flicker: a brief stall (network jitter / low-fps layer)
-         usually resumes by itself; detach+reattach paints a black
-         frame, so only do it for a sustained freeze, then back off
-         10s before trying again. First just nudge play(). */
+    if(now-prev.since>=500&&!prev.nudged){
+      /* stage 1 (no flicker): nudge play + re-ask the bridge for
+         this tile; most brief stalls resume here within ~0.5s */
+      prev.nudged=true;
+      const vN=p.el.querySelector("video");
+      if(vN&&vN.paused){try{const pr=vN.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
+      if(!p.isLocal){receiverFallbackUntil=now+30000;lastReceiverKey="";
+        receiverForceNext=true;applyReceiverConstraints();}
+    }
+    if(now-prev.since>=900&&now>=(prev.cool||0)){
+      /* stage 2: still frozen at ~0.9s. Detach+reattach paints a
+         black frame, so it waits for a sustained freeze, then
+         backs off 8s before trying again on this tile. */
       const vEl=p.el.querySelector("video");
       if(vEl&&vEl.paused){try{const pr=vEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
       else attachVideo(p,true);
@@ -1951,12 +1974,12 @@ setInterval(()=>{
       if(qualityMode==="auto"&&Date.now()>=poorQualityUntil){
         poorQualityUntil=Date.now()+15000;applyReceiverConstraints();
       }
-      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+10000,
+      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+8000,
         brightAt:prev.brightAt||0,blackPx:0,pxCool:prev.pxCool||0,sampleAt:prev.sampleAt||0});
     }
   });
   frozenWatch.forEach((_,id)=>{if(!seen.has(id))frozenWatch.delete(id);});
-},500);
+},200);
 /* re-plan as people join/leave or the network changes */
 setInterval(()=>{if(me&&conferenceJoined){applyReceiverConstraints();applyVolumes();}},5000);
 function tuneLatency(){
@@ -2209,7 +2232,7 @@ function attachVideo(p,force){
       if(v.paused){try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}}));
     ["stalled","waiting","suspend"].forEach(ev=>v.addEventListener(ev,()=>{
       setTimeout(()=>{if(v.paused||v.readyState<2){
-        try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}},700);}));}
+        try{const pr=v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}},250);}));}
   if(p.id==="local"&&imgShareStream){
     if(force||v.srcObject!==imgShareStream){if(force)try{v.srcObject=null;}catch(e){} v.srcObject=imgShareStream;}
   }else if(p.id==="local"&&bgMode!=="none"&&bgStream){
@@ -3124,7 +3147,7 @@ function wireConference(conf,domain,gen,joinTimer){
     try{conf.on(E[evName],(id,quality)=>{
       const q=(typeof quality==="number")?quality:
         (quality&&typeof quality.connectionQuality==="number"?quality.connectionQuality:null);
-      if(q!==null&&q<30){poorQualityUntil=Date.now()+20000;applyReceiverConstraints();}
+      if(q!==null&&q<45){poorQualityUntil=Date.now()+20000;applyReceiverConstraints();}
     });}catch(e){}
   });
   conf.on(E.DOMINANT_SPEAKER_CHANGED,id=>{
@@ -6003,7 +6026,23 @@ async function recoverOnForeground(forceReconnect){
      everything repeatedly = visible flicker. Coalesce to one. */
   if(!forceReconnect&&Date.now()-lastRecoverAt<4000)return;
   recovering=true;lastRecoverAt=Date.now();
-  foregroundGraceUntil=Date.now()+7000;frozenWatch.clear();
+  /* short grace (0.7s): during it we only play(), never detach, so
+     returning cannot flash the grid; seed each tile's frame
+     baseline now so a tile still frozen/black at ~0.9s after
+     return is force-recovered then, not seconds later. The old
+     7s grace left black/frozen tiles sitting there (user
+     2026-12-24: recovery within 0.5-1s). */
+  foregroundGraceUntil=Date.now()+700;
+  participants.forEach(p=>{
+    const v=p.el&&p.el.querySelector("video");
+    if(!v)return;
+    let fr=null;
+    try{const q=v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality();
+      if(q&&typeof q.totalVideoFrames==="number")fr=q.totalVideoFrames;}catch(e){}
+    const old=frozenWatch.get(p.id);
+    frozenWatch.set(p.id,{t:v.currentTime,frames:fr,since:Date.now(),
+      cool:old?old.cool||0:0,pxCool:old?old.pxCool||0:0,sampleAt:0});
+  });
   try{
     // share track died in background -> clean up instead of frozen tile
     if(sharing&&!trackAlive(localTracks.desktop))await stopShare();
@@ -6032,7 +6071,7 @@ async function recoverOnForeground(forceReconnect){
     syncFullBtns();
     renderAll();
     replayAllMedia();
-    [600,1800].forEach(ms=>setTimeout(()=>{if(!me||document.visibilityState!=="visible")return;
+    [250,700].forEach(ms=>setTimeout(()=>{if(!me||document.visibilityState!=="visible")return;
       syncFullBtns();replayAllMedia();
       if(state&&!conferenceJoined)startJitsi(state.server);
       else if(!isMainHost())sendHello();},ms));
