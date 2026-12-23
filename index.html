@@ -75,7 +75,7 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
    settled 4:3 size (layoutGrid). Video cover-fills, never stretched. */
 /* talking: blue-white frame like Google Meet (user screenshot), frame only,
    no 「講話中」 label */
-.vtile.speaking{border-color:#a8c7fa;border-width:4px;z-index:3;
+.vtile.speaking{border-color:#a8c7fa;z-index:3;
   box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 16px 4px rgba(138,180,248,.75),inset 0 0 0 2px rgba(255,255,255,.85)}
 .vtile.turn{border-color:var(--accent)}
 /* timer speaker (yellow) + actually talking (blue-white): blue-white frame
@@ -1369,7 +1369,11 @@ function closeMoreMenu(){
   $("menuBtn").setAttribute("aria-expanded","false");
   if(me)requestAnimationFrame(()=>renderVideo());
 }
+let lastArrangeMode=null;
 function arrangeBottomBar(){
+  const arrangeMode=effPortrait()?"portrait":"landscape";
+  if(arrangeMode===lastArrangeMode){applyOrientClass();return;}
+  lastArrangeMode=arrangeMode;
   const tb=$("videoToolbar"),menu=$("moreMenu"),tabs=$("tabbar");
   const secondary=[$("shareBtn"),$("chatBtn"),$("handBtn"),$("recBtn")]; // fullscreen lives only top-right of the video area
   const tabBtns=[...document.querySelectorAll("[data-tab]")];
@@ -1590,10 +1594,12 @@ function applyReceiverConstraints(){
    skipped (and their timers reset) to avoid false triggers, and a
    per-tile cooldown stops repeated re-attach flicker. */
 const frozenWatch=new Map();
+let lastLayoutChangeAt=0; // resize/fullscreen/orientation transitions pause frames briefly; not a freeze
 setInterval(()=>{
   const now=Date.now();
   if(!me||!conferenceJoined||document.visibilityState!=="visible"||
-     (state&&state.night)){frozenWatch.clear();return;}
+     (state&&state.night)||now-lastLayoutChangeAt<2500){
+    frozenWatch.clear();return;}
   const seen=new Set();
   participants.forEach(p=>{
     seen.add(p.id);
@@ -1616,7 +1622,7 @@ setInterval(()=>{
     }
     if(now-prev.since>=1400&&now>=(prev.cool||0)){
       attachVideo(p); // re-attach + play()
-      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+4000});
+      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+8000});
     }
   });
   frozenWatch.forEach((_,id)=>{if(!seen.has(id))frozenWatch.delete(id);});
@@ -1852,7 +1858,16 @@ function attachVideo(p){
   if(p.id==="local"&&bgMode!=="none"&&bgStream){
     if(v.srcObject!==bgStream)v.srcObject=bgStream;
   }else{
-    try{p.videoTrack.attach(v);}catch(e){}
+    /* already showing this exact track: attaching again resets srcObject
+       and the tile flashes black (tablet/phone tap + fullscreen flicker) */
+    let same=false;
+    try{
+      const raw=p.videoTrack.getTrack&&p.videoTrack.getTrack();
+      const cur=v.srcObject&&v.srcObject.getVideoTracks&&
+        v.srcObject.getVideoTracks()[0];
+      same=!!(raw&&cur&&raw.id===cur.id);
+    }catch(e){}
+    if(!same){try{p.videoTrack.attach(v);}catch(e){}}
   }
   try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
 }
@@ -1924,7 +1939,14 @@ function attachAudio(p){
   // whose tile is not shown must still be heard
   if(!p.audioEl){p.audioEl=document.createElement("audio");p.audioEl.autoplay=true;
     const sink=$("audioSink");if(sink)sink.appendChild(p.audioEl);}
-  try{p.audioTrack.attach(p.audioEl);}catch(e){}
+  let sameA=false;
+  try{
+    const rawA=p.audioTrack.getTrack&&p.audioTrack.getTrack();
+    const curA=p.audioEl.srcObject&&p.audioEl.srcObject.getAudioTracks&&
+      p.audioEl.srcObject.getAudioTracks()[0];
+    sameA=!!(rawA&&curA&&rawA.id===curA.id);
+  }catch(e){}
+  if(!sameA){try{p.audioTrack.attach(p.audioEl);}catch(e){}}
   applyVolumes();
   try{const pr=p.audioEl.play&&p.audioEl.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
 }
@@ -1941,7 +1963,8 @@ function layoutGrid(tiles,shareTile){
   const phoneLandscape=!phonePortrait&&
     ((typeof effPhoneLandscape==="function")?effPhoneLandscape():
      window.matchMedia("(orientation:landscape) and (max-height:520px)").matches);
-  const gap=phonePortrait?6:8,pad=phonePortrait?12:16;
+  const tablet=!phonePortrait&&!phoneLandscape&&tabletLike();
+  const gap=phonePortrait?6:(tablet?6:8),pad=phonePortrait?12:(tablet?12:16);
   const ratioW=phonePortrait?4:16, ratioH=phonePortrait?3:9;
   const scrollLayout=phonePortrait||phoneLandscape; // phone layouts scroll up/down (forced landscape too)
   let cols,playerRows,hostRows,tileW;
@@ -1967,7 +1990,7 @@ function layoutGrid(tiles,shareTile){
     playerRows=3;
     hostRows=0;
     tileW=(W-pad-(cols-1)*gap)/cols;
-    if(!scrollLayout){
+    if(!scrollLayout&&!tablet){
       const shareH=shareTile?(Math.max(110,(H-pad-gap)*0.52)+gap):0;
       const availH=H-pad-shareH-Math.max(0,playerRows-1)*gap;
       tileW=Math.min(tileW,(availH/playerRows)*ratioW/ratioH);
@@ -1975,17 +1998,29 @@ function layoutGrid(tiles,shareTile){
   }
   const normalRows=hostRows+playerRows;
   tileW=Math.max(56,tileW);
-  const rowH=tileW*ratioH/ratioW;
+  let rowH=tileW*ratioH/ratioW;
+  if(tablet&&!scrollLayout&&normalRows>0){
+    /* tablet: tiles fill the stage height too (less black margin top/
+       bottom); timer bar and bottom buttons keep their own rows, the
+       stage is flex:1 so nothing gets squeezed. Cap the stretch so
+       faces are not cropped into a thin slice. */
+    const availRowH=(H-pad-Math.max(0,normalRows-1)*gap)/normalRows;
+    rowH=Math.max(rowH,Math.min(availRowH,tileW*1.2));
+  }
   const rowDefs=[];
   if(shareTile)rowDefs.push((phonePortrait?Math.max(150,(W-pad)*9/16):Math.max(110,(H-pad-gap)*0.52))+"px");
   for(let i=0;i<normalRows;i++)rowDefs.push(rowH+"px");
   if(!rowDefs.length)rowDefs.push(rowH+"px");
   const totalCols=cols;
   const sub=totalCols*2; // sub-columns so short rows can be centered
-  grid.style.alignContent=scrollLayout?"start":"center";
-  grid.style.justifyContent="center";
-  grid.style.gridTemplateColumns="repeat("+sub+","+((tileW-gap)/2)+"px)";
-  grid.style.gridTemplateRows=rowDefs.join(" ");
+  const setS=(el,k,v)=>{if(el.style[k]!==v)el.style[k]=v;};
+  setS(grid,"alignContent",scrollLayout?"start":"center");
+  setS(grid,"justifyContent","center");
+  setS(grid,"gap",gap+"px");
+  setS(grid,"paddingTop",(pad/2)+"px");setS(grid,"paddingLeft",(pad/2)+"px");
+  setS(grid,"paddingRight",(pad/2)+"px");
+  setS(grid,"gridTemplateColumns","repeat("+sub+","+((tileW-gap)/2).toFixed(2)+"px)");
+  setS(grid,"gridTemplateRows",rowDefs.join(" "));
   if(scrollLayout){
     /* phone portrait with the menu/panel overlay open: add scroll room
        below the last row equal to the overlay height, so the last row
@@ -1998,29 +2033,29 @@ function layoutGrid(tiles,shareTile){
       else if(sb&&sb.classList.contains("open"))overlayH=sb.offsetHeight||0;
     }
     const padBottom=overlayH?overlayH+8:6;
-    grid.style.paddingBottom=phonePortrait?padBottom+"px":"";
+    setS(grid,"paddingBottom",phonePortrait?padBottom+"px":(pad/2)+"px");
     const totalH=pad+(phonePortrait?Math.max(0,padBottom-6):0)
       +rowDefs.reduce((a,r)=>a+parseFloat(r),0)+gap*Math.max(0,rowDefs.length-1);
-    grid.style.height=Math.max(totalH,H)+"px"; // taller than stage = swipe to scroll
-  }else{grid.style.height="";grid.style.paddingBottom="";}
+    setS(grid,"height",Math.max(totalH,H)+"px"); // taller than stage = swipe to scroll
+  }else{setS(grid,"height","");setS(grid,"paddingBottom",(pad/2)+"px");}
   let row=1;
   if(shareTile&&shareTile.el){shareTile.el.style.gridColumn="1 / -1";shareTile.el.style.gridRow=row++;}
   if(phonePortrait){
     hostTiles.forEach(t=>{
       if(!t.el)return;
-      t.el.style.height="";t.el.style.alignSelf="";
-      t.el.style.gridColumn="2 / span 2"; // one tile wide, horizontally centered (sub-cols 2-3 of 4)
-      t.el.style.gridRow=row;
+      setS(t.el,"height","");setS(t.el,"alignSelf","");
+      setS(t.el,"gridColumn","2 / span 2"); // one tile wide, horizontally centered (sub-cols 2-3 of 4)
+      setS(t.el,"gridRow",String(row));
     });
     row+=hostRows;
     const rem=players.length%cols;
     players.forEach((t,i)=>{
       if(!t.el)return;
-      t.el.style.height="";t.el.style.alignSelf="";
+      setS(t.el,"height","");setS(t.el,"alignSelf","");
       let startCol=(i%cols)*2+1;
       if(rem&&i>=players.length-rem)startCol+=(cols-rem);
-      t.el.style.gridColumn=startCol+" / span 2";
-      t.el.style.gridRow=row+Math.floor(i/cols);
+      setS(t.el,"gridColumn",startCol+" / span 2");
+      setS(t.el,"gridRow",String(row+Math.floor(i/cols)));
     });
   }else{
     const seq=[...hostTiles,...players];
@@ -2035,9 +2070,9 @@ function layoutGrid(tiles,shareTile){
       const offset=(cols-rowCount)/2; // center short rows
       for(let c=0;c<rowCount&&idx<seq.length;c++,idx++){
         const t=seq[idx];if(!t.el)continue;
-        t.el.style.height="";t.el.style.alignSelf="";
-        t.el.style.gridColumn=((offset+c)*2+1)+" / span 2";
-        t.el.style.gridRow=row+r;
+        setS(t.el,"height","");setS(t.el,"alignSelf","");
+        setS(t.el,"gridColumn",((offset+c)*2+1)+" / span 2");
+        setS(t.el,"gridRow",String(row+r));
       }
     });
   }
@@ -2239,18 +2274,19 @@ document.addEventListener("click",e=>{
   if(m&&!m.classList.contains("hidden")&&!m.contains(e.target)&&
      !(e.target.closest&&e.target.closest(".tile-menu-btn")))closeTileMenu();
 });
-window.addEventListener("resize",closeTileMenu);
+/* (tile menu closes in the debounced resize handler below) */
 function renderVideo(){
   if(!me)return;
   const grid=$("videoGrid");
   const tiles=tileList();
   const shareTile=null; // share occupies the sharer seat tile (tileList)
   const seen=new Set();
+  const desiredEls=[];
   tiles.forEach(p=>{
     seen.add(p.id);
     const el=p.el||buildTile(p);
     if(p.placeholder)placeholderEls.set(p.seat===0?p.id:p.seat,el);
-    grid.appendChild(el); // append in sorted order = fixed seat order
+    desiredEls.push(el); // fixed seat order; inserted below only if moved
     const occ=!state?null:(p.seat===0?mergedHosts().find(h=>h.name===p.name)
       :(p.seat?mergedSeats()[p.seat]:null));
     const media=(state&&state.media)?state.media[mediaKey(p.seat,p.name)]:null;
@@ -2264,7 +2300,9 @@ function renderVideo(){
     
     el.style.order="0";
     const badgeEl=el.querySelector(".seat-badge");
-    badgeEl.querySelector(".badge-num").textContent=p.seat===0?"主":(p.seat?p.seat:"？");
+    const badgeNum=p.seat===0?"主":String(p.seat?p.seat:"？");
+    const badgeNumEl=badgeEl.querySelector(".badge-num");
+    if(badgeNumEl.textContent!==badgeNum)badgeNumEl.textContent=badgeNum;
     badgeEl.classList.toggle("wide",!!p.seat&&p.seat>=10);
     el.classList.toggle("empty-tile",!!p.empty);
     el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
@@ -2272,7 +2310,8 @@ function renderVideo(){
       ?displayName(p.seat,p.name)+"・分享中"
       :((p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name);
     const pill=el.querySelector(".name-pill");
-    pill.innerHTML=esc(label)+(((p.audioMuted||(media&&media.micOff))&&!p.empty)?" 🔇":"");
+    const pillHtml=esc(label)+(((p.audioMuted||(media&&media.micOff))&&!p.empty)?" 🔇":"");
+    if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
     pill.style.display=(dead||p.empty)?"none":"";
     const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
     const v=el.querySelector("video");
@@ -2289,13 +2328,26 @@ function renderVideo(){
       dn.classList.toggle("long",len>4&&len<=6);
       dn.classList.toggle("xlong",len>6);}
   });
+  /* only touch the DOM where order actually changed: re-appending a tile
+     that is already in place moves its <video> and the picture flashes */
+  desiredEls.forEach((el,i)=>{
+    if(grid.children[i]!==el)grid.insertBefore(el,grid.children[i]||null);});
   [...grid.children].forEach(el=>{if(!seen.has(el.dataset.pid))el.remove();});
   [...placeholderEls.keys()].forEach(n=>{
     if(!seen.has(typeof n==="string"?n:"seat-"+n))placeholderEls.delete(n);});
   layoutGrid(tiles,shareTile);
   updateToolbar();
 }
-window.addEventListener("resize",()=>{if(me)renderVideo();});
+let resizeRenderT=null;
+window.addEventListener("resize",()=>{
+  lastLayoutChangeAt=Date.now();
+  clearTimeout(resizeRenderT);
+  /* browser chrome showing/hiding and fullscreen transitions fire a
+     burst of resizes; relayout once when the size settles */
+  resizeRenderT=setTimeout(()=>{closeTileMenu();if(me)renderVideo();},160);
+});
+window.addEventListener("orientationchange",()=>{
+  lastLayoutChangeAt=Date.now();});
 
 function updateToolbar(){
   const mic=$("micBtn"),cam=$("camBtn");
@@ -3091,13 +3143,14 @@ $("stageFullBtn").onclick=toggleFullscreen;
    page is backgrounded) must never leave frozen tiles: re-layout, then
    replay/re-attach in a couple of passes once the new size settles */
 function onFullscreenChange(){
+  lastLayoutChangeAt=Date.now();
   if(!document.fullscreenElement&&!document.webkitFullscreenElement)
     lastFullscreenExitAt=Date.now();
   else if(phoneLike()&&orientMode!=="auto"&&orientSupported())
     screen.orientation.lock(orientMode).catch(()=>{});
   syncFullBtns();
   if(!me)return;
-  [60,350,900].forEach(ms=>setTimeout(()=>{if(!me)return;renderVideo();replayAllMedia();},ms));
+  [80,500].forEach(ms=>setTimeout(()=>{if(!me)return;renderVideo();replayAllMedia();},ms));
 }
 document.addEventListener("fullscreenchange",onFullscreenChange);
 document.addEventListener("webkitfullscreenchange",onFullscreenChange);
