@@ -702,8 +702,10 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
           <option value="castle">城堡</option>
           <option value="blue">深藍純色</option>
           <option value="warm">暖色純色</option>
+          <option value="custom">我的圖片</option>
         </select>
-        <div class="hint">選了之後其他人看到的就是換好背景的畫面。換背景會多用一點手機效能，覺得卡就選「無」關掉。觀戰和副裝置（只用麥克風）沒有鏡頭，不能換背景。</div>
+        <div class="vol-row"><button type="button" id="bgUploadBtn">📷 上傳我的圖片當背景</button><button type="button" id="bgRemoveBtn">移除我的圖片</button><input type="file" id="bgFile" accept="image/*" hidden></div>
+        <div class="hint">選了之後其他人看到的就是換好背景的畫面。換背景會多用一點手機效能，覺得卡就選「無」關掉。觀戰和副裝置（只用麥克風）沒有鏡頭，不能換背景。我的圖片會記住，下次進房自動用。</div>
         <label for="orientSel">📱 手機版畫面方向</label>
         <select id="orientSel">
           <option value="auto">自動（跟著手機轉，預設）</option>
@@ -1588,7 +1590,11 @@ let localCamOff=false; // soft mute: keep the track, just disable it (no re-ask)
    the choice is remembered and re-applied when joining a room */
 let bgMode="none";
 try{const b=localStorage.getItem("werewolf-meet-bg");
-  if(["none","blur","moon","forest","castle","blue","warm"].includes(b))bgMode=b;}catch(e){}
+  if(["none","blur","moon","forest","castle","blue","warm","custom"].includes(b))bgMode=b;}catch(e){}
+let bgCustomImg=null;
+try{const d=localStorage.getItem("werewolf-meet-bg-custom");
+  if(d){bgCustomImg=new Image();bgCustomImg.src=d;}
+  else if(bgMode==="custom")bgMode="none";}catch(e){if(bgMode==="custom")bgMode="none";}
 let bgSeg=null,bgCanvas=null,bgCtx=null,bgPerson=null,bgPersonCtx=null;
 let bgMask=null,bgMaskCtx=null,bgMaskExp=null,bgMaskExpCtx=null;
 let bgMaskPrev=null,bgMaskPrevCtx=null,bgMaskHasPrev=false;
@@ -2993,6 +2999,9 @@ function bgTrees(ctx,w,h,baseY,color,count,treeH,seed){
   }
 }
 function bgDrawPreset(ctx,w,h,mode,img){
+  if(mode==="custom"&&bgCustomImg&&bgCustomImg.complete&&bgCustomImg.naturalWidth){
+    bgDrawCover(ctx,bgCustomImg,w,h);return;
+  }
   if(mode==="blur"){
     ctx.save();
     try{ctx.filter="blur(18px) brightness(0.92)";}catch(e){}
@@ -3565,7 +3574,8 @@ $("qualitySel").onchange=async e=>{
 $("bgSel").value=bgMode;
 $("bgSel").onchange=async e=>{
   const mode=e.target.value;
-  if(!["none","blur","moon","forest","castle","blue","warm"].includes(mode))return;
+  if(!["none","blur","moon","forest","castle","blue","warm","custom"].includes(mode))return;
+  if(mode==="custom"&&!bgCustomImg){toast("先按「上傳我的圖片當背景」選一張圖片");e.target.value=bgMode;return;}
   bgMode=mode;
   try{localStorage.setItem("werewolf-meet-bg",mode);}catch(_){}
   if(mode==="none"){
@@ -3577,6 +3587,40 @@ $("bgSel").onchange=async e=>{
   }else{
     await startVirtualBackground();
   }
+};
+$("bgUploadBtn").onclick=()=>$("bgFile").click();
+$("bgFile").onchange=async e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value="";
+  if(!f)return;
+  try{
+    const url=URL.createObjectURL(f);
+    const img=new Image();
+    await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
+    URL.revokeObjectURL(url);
+    const scale=Math.min(1,1280/Math.max(img.naturalWidth,img.naturalHeight));
+    const c=document.createElement("canvas");
+    c.width=Math.max(1,Math.round(img.naturalWidth*scale));
+    c.height=Math.max(1,Math.round(img.naturalHeight*scale));
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    let data=c.toDataURL("image/jpeg",0.82);
+    try{localStorage.setItem("werewolf-meet-bg-custom",data);}
+    catch(_){data=c.toDataURL("image/jpeg",0.6);
+      try{localStorage.setItem("werewolf-meet-bg-custom",data);}catch(__){}}
+    bgCustomImg=new Image();bgCustomImg.src=data;
+    bgMode="custom";
+    try{localStorage.setItem("werewolf-meet-bg","custom");}catch(_){}
+    $("bgSel").value="custom";
+    if(bgRunning){toast("已換成我的圖片背景");syncLocalTile();}
+    else await startVirtualBackground();
+  }catch(_){toast("這張圖片讀不了，請換一張圖片");}
+};
+$("bgRemoveBtn").onclick=()=>{
+  try{localStorage.removeItem("werewolf-meet-bg-custom");}catch(_){}
+  bgCustomImg=null;
+  if(bgMode==="custom"){bgMode="none";
+    try{localStorage.setItem("werewolf-meet-bg","none");}catch(_){}
+    $("bgSel").value="none";stopVirtualBackground(true);}
+  toast("已移除我的圖片背景");
 };
 $("chatBtn").onclick=()=>{
   $("chatPanel").classList.toggle("hidden");
