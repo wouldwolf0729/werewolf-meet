@@ -3135,15 +3135,24 @@ function bgOnResults(res){
     ec.imageSmoothingEnabled=true;
     try{ec.imageSmoothingQuality="high";}catch(e){}
     ec.globalAlpha=1;
+    /* Face-protection boost x4 (2026-12-23, user: part of face still
+       eaten): a -> 1-(1-a)^4, so a weak face patch a~0.2 recovers to
+       ~0.59 and a~0.4 to ~0.87; a faint halo a~0.05 only reaches
+       ~0.19, a slight edge the user accepted over an eaten face. */
     ec.drawImage(bgMask,0,0);
-    ec.drawImage(bgMask,0,0); /* alpha boost: recover eaten semi areas */
-    const d=Math.max(1,Math.round(h/360)); /* ~2px at 720p, ~1-2px phone */
-    ec.globalAlpha=0.5;
+    ec.drawImage(bgMask,0,0);
+    ec.drawImage(bgMask,0,0);
+    ec.drawImage(bgMask,0,0);
+    const d=Math.max(2,Math.round(h/180)); /* ~4px at 720p, ~3px phone */
+    ec.globalAlpha=0.65;
     ec.drawImage(bgMask,d,0);ec.drawImage(bgMask,-d,0);
     ec.drawImage(bgMask,0,d);ec.drawImage(bgMask,0,-d);
+    ec.drawImage(bgMask,d,d);ec.drawImage(bgMask,-d,d);
+    ec.drawImage(bgMask,d,-d);ec.drawImage(bgMask,-d,-d);
     if(bgMaskHasPrev&&bgMaskPrev){
-      ec.globalAlpha=0.4;
+      ec.globalAlpha=0.65;
       ec.drawImage(bgMaskPrev,0,0); /* temporal fill for face holes */
+      ec.drawImage(bgMaskPrev,0,0);
     }
     ec.globalAlpha=1;
     ec.restore();
