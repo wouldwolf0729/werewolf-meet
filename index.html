@@ -66,12 +66,14 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 #videoWrap{flex:1;position:relative;background:#000;min-width:0;min-height:0;display:flex;flex-direction:column}
 #videoStage{flex:1;position:relative;min-height:0;overflow:hidden}
 #videoGrid{position:absolute;inset:0;display:grid;gap:8px;padding:8px}
-/* fullscreen button overlaid top-right of the video area (semi-transparent,
-   clear of the top-left seat badge and bottom-left nickname) */
-#stageFullBtn{position:absolute;top:10px;right:10px;z-index:30;display:flex;align-items:center;gap:6px;
-  background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;
-  padding:8px 14px;font-size:14px;font-weight:700;cursor:pointer;backdrop-filter:blur(2px)}
-#stageFullBtn:active{background:rgba(0,0,0,.8)}
+/* fullscreen button in the top timer bar, immediately left of the
+   timer digits (user 2026-12-23; was overlaid on the video top-right,
+   covering the corner tile) */
+#stageFullBtn{flex:0 0 auto;display:flex;align-items:center;gap:6px;
+  background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.45);border-radius:999px;
+  padding:7px 13px;font-size:14px;font-weight:700;cursor:pointer;white-space:nowrap}
+#stageFullBtn:active{background:rgba(255,255,255,.2)}
+@media (max-width:520px){#stageFullBtn{padding:7px 10px}#stageFullBtn span{display:none}}
 #room:fullscreen{background:var(--bg);height:100%}
 #room:-webkit-full-screen{background:var(--bg);height:100%}
 .vtile{position:relative;background:#1c2739;border-radius:14px;overflow:hidden;min-width:0;min-height:0;
@@ -597,6 +599,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
 
   <div id="mobileBar">
     <div id="mobileSpeaker">尚未指定發言者</div>
+    <button type="button" id="stageFullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
     <div id="mobileTime">2:00</div>
   </div>
 
@@ -604,7 +607,6 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
   <div id="main">
     <div id="videoWrap">
       <div id="videoStage"><div id="videoGrid"></div></div>
-      <button type="button" id="stageFullBtn" title="全螢幕">⛶<span>全螢幕</span></button>
       <div id="recBadge"><span class="dot"></span><span id="recBadgeText">錄影中 00:00</span></div>
       <div id="chatPanel" class="hidden">
         <div class="chat-head"><span>💬 聊天</span><button type="button" class="small ghost" id="chatClose">關閉</button></div>
