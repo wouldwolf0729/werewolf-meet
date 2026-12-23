@@ -1741,6 +1741,7 @@ function sourceNameOf(p){
 let receiverTimer=null,lastReceiverKey="",lastSenderH=0;
 let lastReceiverSentAt=0,lastSelectedKey="";
 let receiverFallbackUntil=0; // a black remote tile: ask bridge for everything, no source filter
+let receiverForceNext=false; // black-tile recovery: send constraints now, skip anti-flicker wait
 function applyReceiverConstraints(){
   clearTimeout(receiverTimer);
   receiverTimer=setTimeout(()=>{
@@ -1777,13 +1778,14 @@ function applyReceiverConstraints(){
        the last send -- dominant-speaker flips otherwise switch two
        tiles' simulcast layers every few seconds and the picture
        visibly jumps/flashes each time. */
-    if(key!==lastReceiverKey&&selKey===lastSelectedKey&&
+    if(key!==lastReceiverKey&&selKey===lastSelectedKey&&!receiverForceNext&&
        Date.now()-lastReceiverSentAt<2500){
       clearTimeout(receiverTimer);
       receiverTimer=setTimeout(applyReceiverConstraints,
         2500-(Date.now()-lastReceiverSentAt));
       return;
     }
+    receiverForceNext=false;
     if(key!==lastReceiverKey){
       lastReceiverKey=key;lastSelectedKey=selKey;
       lastReceiverSentAt=Date.now();
@@ -1839,10 +1841,24 @@ setInterval(()=>{
     seen.add(p.id);
     const occ=(state&&p.seat>=1&&state.seats)?state.seats[p.seat]:null;
     const dead=!!(occ&&occ.alive===false);
-    if(!p.el||!p.videoTrack||p.videoMuted||dead||!trackAlive(p.videoTrack)){
+    if(!p.el||!p.videoTrack||dead||!trackAlive(p.videoTrack)){
       frozenWatch.delete(p.id);return;}
+    /* stale mute flag: trust the track itself */
+    try{if(p.videoTrack.isMuted&&p.videoMuted!==p.videoTrack.isMuted()){
+      p.videoMuted=p.videoTrack.isMuted();renderVideo();}}catch(e){}
+    if(p.videoMuted){frozenWatch.delete(p.id);return;}
     const media=(state&&state.media)?state.media[mediaKey(p.seat,p.name)]:null;
-    if(p.kind==="camera"&&media&&media.camOff){frozenWatch.delete(p.id);return;}
+    if(p.kind==="camera"&&media&&media.camOff&&!p.isLocal){
+      /* stale camOff state must not hide a camera that is really on:
+         soft-mute sends black frames, so a bright picture = camera on */
+      const vv=p.el.querySelector("video");
+      if(vv&&vv.readyState>=2&&vv.videoWidth){
+        const lum=sampleLuma(vv);
+        if(lum>18&&!p._camBright){p._camBright=true;renderVideo();}
+        else if(lum<6&&p._camBright){p._camBright=false;renderVideo();}
+      }
+      if(!p._camBright){frozenWatch.delete(p.id);return;}
+    }
     const v=p.el.querySelector("video");
     /* BLACK tile: track alive + unmuted + camera reported on, yet the
        element is paused / has no frame / zero size. This used to be
@@ -1857,13 +1873,15 @@ setInterval(()=>{
         if(v){try{const pr=v.play&&v.play();if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}}
         return;
       }
-      if(now-prevB.blackSince>=1400&&now>=(prevB.cool||0)){
+      if(now-prevB.blackSince>=900&&now>=(prevB.cool||0)){
         attachVideo(p,true);
-        receiverFallbackUntil=now+30000;lastReceiverKey="";
+        receiverFallbackUntil=now+30000;lastReceiverKey="";receiverForceNext=true;
         applyReceiverConstraints();
-        if((prevB.tries||0)>=2)renderVideo();
-        frozenWatch.set(p.id,{t:0,frames:null,since:now,cool:now+8000,
-          blackSince:now,tries:(prevB.tries||0)+1});
+        if((prevB.tries||0)>=1)renderVideo();
+        const tr=(prevB.tries||0)+1;
+        frozenWatch.set(p.id,{t:0,frames:null,since:now,
+          cool:now+(tr<=1?3000:tr===2?5000:8000),
+          blackSince:now,tries:tr});
       }
       return;
     }
@@ -1888,23 +1906,30 @@ setInterval(()=>{
         }
         let brightAt=prev.brightAt||0,blackPx=prev.blackPx||0,
             pxCool=prev.pxCool||0,sampleAt=prev.sampleAt||0;
-        if(!p.isLocal&&now-sampleAt>=2500){
+        if(!p.isLocal&&now-sampleAt>=1000){
           sampleAt=now;
           const luma=sampleLuma(v);
-          if(luma>18){brightAt=now;blackPx=0;}
-          else if(luma<6&&brightAt&&now-brightAt<20000){
+          if(luma>18){brightAt=now;blackPx=0;prev.pxTries=0;}
+          else if(luma<6){
+            /* black from join (never bright) also recovers: the old
+               bright-first rule left such tiles black forever (10號).
+               Only this tile re-attaches; cooldown grows so a truly
+               dark room does not flash in a loop. */
             blackPx++;
             if(blackPx>=3&&now>=pxCool){
               attachVideo(p,true);
-              receiverFallbackUntil=now+30000;lastReceiverKey="";
+              receiverFallbackUntil=now+30000;lastReceiverKey="";receiverForceNext=true;
               applyReceiverConstraints();
-              pxCool=now+20000;blackPx=0;brightAt=0;
+              const pt=(prev.pxTries||0)+1;prev.pxTries=pt;
+              pxCool=now+(pt<=1?12000:pt===2?25000:45000);
+              blackPx=0;brightAt=0;
             }
           }else blackPx=0;
         }
         frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,
           cool:prev.cool||0,drop:q?q.droppedVideoFrames:prev.drop,
-          brightAt:brightAt,blackPx:blackPx,pxCool:pxCool,sampleAt:sampleAt});
+          brightAt:brightAt,blackPx:blackPx,pxCool:pxCool,sampleAt:sampleAt,
+          pxTries:prev.pxTries||0});
       }catch(e){
         frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:prev.cool||0,
           brightAt:prev.brightAt||0,blackPx:prev.blackPx||0,
@@ -2715,7 +2740,7 @@ function renderVideo(){
     if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
     const pillD=(dead||p.empty)?"none":"";
     if(pill.style.display!==pillD)pill.style.display=pillD;
-    const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&!(p.kind==="camera"&&media&&media.camOff);
+    const showVideo=!!p.videoTrack&&trackAlive(p.videoTrack)&&!p.videoMuted&&(!(p.kind==="camera"&&media&&media.camOff)||p._camBright);
     let v=el.querySelector("video");
     if(showVideo&&!v){attachVideo(p);v=el.querySelector("video");}
     if(v){const vd=showVideo?"":"none";
@@ -2817,8 +2842,11 @@ function loadLib(domain){
       try{JitsiMeetJS.setLogLevel(JitsiMeetJS.logLevels.ERROR);}catch(e){}
       libCache.inited=true;}}catch(e){}
   }).catch(()=>{});};
-  if(window.requestIdleCallback)requestIdleCallback(go,{timeout:1500});
-  else setTimeout(go,300);
+  let returning=false;
+  try{returning=!!sessionStorage.getItem("werewolf-meet-in-room");}catch(e){}
+  if(returning)go(); // refresh in-room: load now, do not wait for idle
+  else if(window.requestIdleCallback)requestIdleCallback(go,{timeout:600});
+  else setTimeout(go,100);
 })();
 async function teardownVideo(disposeLocal){
   if(disposeLocal)stopTalkPolling();
@@ -3009,7 +3037,7 @@ function wireConference(conf,domain,gen,joinTimer){
     ensureParticipant(id,user&&user.getDisplayName?user.getDisplayName():null);
     inferSeatFromVideo(id);
     renderAll();
-    if(me.role==="host"){setTimeout(()=>broadcast(),600);setTimeout(()=>broadcast(),2500);}
+    if(me.role==="host"){broadcast();setTimeout(()=>broadcast(),800);setTimeout(()=>broadcast(),2500);}
   });
   conf.on(E.USER_LEFT,id=>{
     const gone=participants.get(id);
@@ -4884,7 +4912,7 @@ function startHelloRetry(){
   helloTimer=setInterval(()=>{
     if(!me||me.role!=="guest"||guestGotState){clearInterval(helloTimer);return;}
     sendHello();
-  },4000);
+  },1500);
 }
 function startReturnRetry(){
   /* Guest has not synced with the host yet (returning / host backgrounded /
@@ -4906,7 +4934,7 @@ function onConferenceJoined(){
   if(me.role==="guest"&&!guestGotState)startReturnRetry();
   if(me.role==="host"){
     setSync("ok","主持人");
-    setTimeout(()=>broadcast(),500);
+    broadcast();setTimeout(()=>broadcast(),500);
     setTimeout(()=>broadcast(),2500);
   }else{
     if(!guestGotState){setSync("wait","等待主持人同步");startHelloRetry();}
