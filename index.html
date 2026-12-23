@@ -1311,12 +1311,14 @@ function updateControlUI(){
   $("hostControls").classList.toggle("hidden",!ctl);
   $("serverWrap").classList.toggle("hidden",!isMainHost());
   $("controlGuestNote").classList.toggle("hidden",ctl);
-  $("swapSeatBtn").classList.toggle("hidden",isSpectator());
+  $("swapSeatBtn").classList.toggle("hidden",isSpectator()&&!ctl);
   const stBtn=$("spectateToggleBtn");
   if(stBtn)stBtn.textContent=isSpectator()
-    ?"🪑 坐回座位（選一個空位）":"👀 改觀戰（釋放座位）";
+    ?(ctl?"🪑 坐回座位（空位直接坐・有人交換）":"🪑 坐回座位（選一個空位）")
+    :"👀 改觀戰（釋放座位）";
   $("seatHint").textContent=isSpectator()
-    ?"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。黃框是目前發言者。"
+    ?(ctl?"你是觀戰主持：點座位格子的「⋯」可以坐下，空位直接坐，有人的座位跟他換位置（他改觀戰）；也可以按上面「坐回座位」選。黃框是目前發言者。"
+      :"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。黃框是目前發言者。")
     :ctl
     ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。黃框是目前發言者。"
     :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。黃框是目前發言者。";
@@ -2440,6 +2442,15 @@ function openTileMenu(el){
     b.className="tile-menu-item";b.textContent=label;b.disabled=!!disabled;
     b.onclick=e=>{e.stopPropagation();closeTileMenu();fn();};
     menu.appendChild(b);return b;};
+  /* spectator WITH host permission clicking a seat: empty seat sits
+     down directly, occupied seat swaps (occupant becomes spectator) */
+  if(isSpectator()&&canControl()&&seat>=0){
+    if(empty)add("🪑 坐下這個座位",()=>requestRoleChange(seat));
+    else if(!isSelf&&!(occ&&occ.main))
+      add("🔀 跟他換位置（我坐下，他改觀戰）",()=>{
+        if(confirm("跟 "+displayName(seat,name)+" 換位置？你坐下這個座位，他改成觀戰。"))
+          requestRoleChange(seat);});
+  }
   if(!empty&&canControl()&&seat>=1)
     add("🎤 發言（指定發言者）",()=>setSpeaker(seat,false));
   /* permission-based: host/co-host clicking ANY tile (host or player)
@@ -4692,10 +4703,11 @@ function adoptRole(toSeat){
     ?"你已改觀戰：座位已釋放、不開鏡頭，可以聊天，按麥克風可以發言"
     :"你已坐回"+(toSeat===0?"主持位":toSeat+" 號座位"));
 }
-function executeRoleChange(name,fromSeat,toSeat){
+function executeRoleChange(name,fromSeat,toSeat,opts){
   if(!isMainHost()||!state)return{ok:false,reason:"只有主持人能執行"};
   normalizeState(state);syncParticipantSeats();
   fromSeat=+fromSeat;toSeat=+toSeat;
+  let swappedName=null;
   const deny=reason=>{toast(reason);return{ok:false,reason:reason};};
   if(toSeat===-1){
     if(fromSeat<0)return deny("你已經是觀戰了");
@@ -4721,29 +4733,59 @@ function executeRoleChange(name,fromSeat,toSeat){
     if(fromSeat!==-1)return deny("你已經有座位了");
     if(!(toSeat>=0&&toSeat<=state.mode))return deny("座位不正確，請重新選");
     const occ=seatOccupant(toSeat);
-    if(occ)return deny((toSeat===0?"主持位":toSeat+" 號")+"已經是「"+occ.name+"」了，請選空位");
     const sp=(state.spectators||[]).find(x=>x.name===name);
     const merged=mergedSpectators().find(x=>x.name===name);
     if(!sp&&!merged)return deny("你不在觀戰名單裡");
     const flags=sp||merged;
+    /* only a spectator WITH host permission may swap into an occupied
+       seat (occupant becomes spectator); plain spectators: empty only */
+    const maySwap=!!(opts&&opts.allowSwap)&&(!!flags.main||!!flags.coHost);
+    if(occ&&!maySwap)
+      return deny((toSeat===0?"主持位":toSeat+" 號")+"已經是「"+occ.name+"」了，請選空位");
+    if(occ&&occ.main)return deny("不能跟主主持換位置");
+    let swapped=null;
+    if(occ){
+      materializeSeat(toSeat);
+      swapped=extractPerson(toSeat);
+      if(!swapped)return deny("這個座位沒有人了，請再選一次");
+    }
     state.spectators=(state.spectators||[]).filter(x=>x.name!==name);
     placePerson(toSeat,{name:name,online:true,hand:false,
       main:!!flags.main,coHost:!!flags.coHost,alive:flags.alive!==false});
     if(state.mainHost&&state.mainHost.name===name)state.mainHost.seat=toSeat;
     movePersonKeys(name,-1,toSeat);
+    if(swapped){
+      const devs=((state.devices&&state.devices[deviceKey(toSeat,swapped.name)])||[]);
+      state.spectators.push({name:swapped.name,online:true,
+        deviceId:devs.length?devs[0].id||"":"",
+        main:!!swapped.main,coHost:!!swapped.coHost,
+        alive:swapped.alive!==false,hand:false});
+      if(state.speaker===toSeat)state.speaker=null;
+      movePersonKeys(swapped.name,toSeat,-1);
+      Object.values(state.deviceMedia||{}).forEach(v=>{
+        if(v&&v.name===swapped.name)v.camOff=true;});
+      aggregateMedia(-1,swapped.name);
+      swappedName=swapped.name;
+    }
   }
   hostChanged();
   sendSync({type:"roleChanged",name:name,fromSeat:fromSeat,toSeat:toSeat});
+  if(swappedName)sendSync({type:"roleChanged",name:swappedName,
+    fromSeat:toSeat,toSeat:-1});
   if(me&&me.name===name)adoptRole(toSeat);
+  else if(me&&swappedName&&me.name===swappedName)adoptRole(-1);
   toast(toSeat===-1
     ?displayName(fromSeat,name)+" 改觀戰，座位已釋放"
+    :swappedName
+    ?name+" 坐下"+(toSeat===0?"主持位":toSeat+" 號座位")+"，"+swappedName+" 改觀戰（換位置）"
     :name+" 坐回"+(toSeat===0?"主持位":toSeat+" 號座位"));
   return{ok:true};
 }
 function requestRoleChange(toSeat){
   if(!me||!state)return;
   if(auxMode){toast("副裝置不能改觀戰／坐座位，請用主裝置操作");return;}
-  if(isMainHost())executeRoleChange(me.name,me.seat,toSeat);
+  if(isMainHost())executeRoleChange(me.name,me.seat,toSeat,
+    {allowSwap:canControl()});
   else{
     sendSync({type:"roleChangeRequest",fromSeat:me.seat,fromName:me.name,
       toSeat:toSeat,deviceId:deviceId});
@@ -4810,13 +4852,15 @@ function openSeatMove(fromSeat,mode){
   if(mode==="host"&&!canControl())return;
   seatMoveCtx={from:fromSeat,mode:mode};
   const occ=fromSeat>=0?seatOccupant(fromSeat):null;
+  const sitSwap=mode==="sit"&&isSpectator()&&canControl();
   $("seatMoveTitle").textContent=mode==="sit"
-    ?"坐回座位（選一個空位）"
+    ?(sitSwap?"坐回座位（空位直接坐・有人交換）":"坐回座位（選一個空位）")
     :mode==="self"
     ?"換座位（空位移動・有人交換）"
     :"調座位："+displayName(fromSeat,occ?occ.name:"");
   $("seatMoveSub").textContent=mode==="sit"
-    ?"主持位和號碼都可以選，只能坐空位；坐回去會開鏡頭。主持權限跟著人走，坐主持位不會自動變主持人。"
+    ?(sitSwap?"主持位和號碼都可以選：選空位直接坐下，選有人座位跟他換位置（他改觀戰）；坐回去會開鏡頭。主持權限跟著人走。"
+      :"主持位和號碼都可以選，只能坐空位；坐回去會開鏡頭。主持權限跟著人走，坐主持位不會自動變主持人。")
     :mode==="self"
     ?"主持位和號碼都可以選：選空位是移動過去，選有人座位是直接跟他交換位置，不用離開房間。主持權限跟著人走，坐主持位不會自動變主持人。"
     :"主持位和號碼都可以選：選空位是移動過去，選有人的是跟他交換座位。主持權限跟著人走。";
@@ -4826,19 +4870,26 @@ function openSeatMove(fromSeat,mode){
     const b=document.createElement("button");b.type="button";
     const label=seat===0?"主持位":seat+" 號";
     const sub=seat===fromSeat?"目前位置"
-      :mode==="sit"?(target?target.name+"・有人":"空位")
+      :mode==="sit"?(target?(sitSwap?target.name+"・交換（他改觀戰）":target.name+"・有人"):"空位")
       :(target?target.name+"・交換":"空位");
     b.innerHTML=esc(label)+"<small>"+esc(sub)+"</small>";
-    b.disabled=(seat===fromSeat)||(mode==="sit"&&!!target);
+    b.disabled=(seat===fromSeat)||(mode==="sit"&&!!target&&!sitSwap)
+      ||(sitSwap&&!!target&&!!target.main);
     if(!b.disabled)b.onclick=()=>{const ctx=seatMoveCtx;closeSeatMove();
       if(!ctx)return;
-      if(ctx.mode==="sit")requestRoleChange(seat);
+      if(ctx.mode==="sit"){
+        const t=seatOccupant(seat);
+        if(t&&!confirm("跟 "+displayName(seat,t.name)+" 換位置？你坐下這個座位，他改成觀戰。"))return;
+        requestRoleChange(seat);}
       else requestSeatMove(ctx.from,seat,ctx.mode);};
     grid.appendChild(b);
   }
   $("seatMovePrompt").classList.remove("hidden");
 }
-$("swapSeatBtn").onclick=()=>{if(isSpectator()){toast("觀戰不占座位");return;}openSeatMove(me.seat,"self");};
+$("swapSeatBtn").onclick=()=>{
+  if(isSpectator()){if(canControl())openSeatMove(-1,"sit");
+    else toast("觀戰不占座位");return;}
+  openSeatMove(me.seat,"self");};
 $("spectateToggleBtn").onclick=()=>{
   if(!me||!state)return;
   if(isSpectator())openSeatMove(-1,"sit");
@@ -5240,7 +5291,8 @@ function hostOnData(conn,data,via){
     if(!r.ok)sendSync({type:"seatChangeDenied",
       targetName:String(data.fromName||""),reason:r.reason});
   }else if(data.type==="roleChangeRequest"){
-    const r=executeRoleChange(String(data.fromName||""),+data.fromSeat,+data.toSeat);
+    const r=executeRoleChange(String(data.fromName||""),+data.fromSeat,+data.toSeat,
+      {allowSwap:(state.spectators||[]).some(x=>x.name===data.fromName&&(x.coHost||x.main))});
     if(!r.ok)sendSync({type:"roleChangeDenied",
       targetName:String(data.fromName||""),reason:r.reason});
   }else if(data.type==="control"){
