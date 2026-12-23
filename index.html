@@ -73,8 +73,20 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   border:3px solid transparent;container-type:inline-size}
 /* desktop / phone-landscape tiles are long 16:9; phone portrait keeps the
    settled 4:3 size (layoutGrid). Video cover-fills, never stretched. */
-.vtile.speaking{border-color:var(--green);box-shadow:0 0 0 2px rgba(34,197,94,.55)}
+.vtile.speaking{border-color:#22c55e;border-width:4px;z-index:3;
+  box-shadow:0 0 0 3px rgba(34,197,94,.85),0 0 18px 4px rgba(34,197,94,.65),inset 0 0 0 2px rgba(34,197,94,.7)}
 .vtile.turn{border-color:var(--accent)}
+/* timer speaker (yellow) + actually talking (green): green frame wins,
+   yellow stays as the outer ring so both are readable at once */
+.vtile.turn.speaking{border-color:#22c55e;
+  box-shadow:0 0 0 3px rgba(34,197,94,.9),0 0 0 6px rgba(245,197,66,.85),0 0 18px 6px rgba(34,197,94,.6),inset 0 0 0 2px rgba(34,197,94,.7)}
+.vtile .talk-badge{position:absolute;right:2.6cqw;bottom:2.6cqw;z-index:7;display:none;
+  align-items:center;gap:4px;background:#16a34a;color:#fff;font-weight:900;
+  font-size:14px;font-size:clamp(11px,4.6cqw,15px);padding:4px 10px;padding:1.2cqw 3cqw;
+  border-radius:999px;box-shadow:0 2px 8px #000a;white-space:nowrap}
+.vtile.speaking .talk-badge{display:flex}
+.vtile .talk-badge .wave{display:inline-block;animation:talkWave .7s ease-in-out infinite alternate}
+@keyframes talkWave{from{transform:scaleY(.65)}to{transform:scaleY(1.15)}}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
   object-fit:cover!important;object-position:center;background:#101827}
@@ -1221,6 +1233,7 @@ function buildTile(p){
   el.dataset.pid=p.id;
   el.innerHTML='<div class="avatar"><div class="circle"></div></div>'+
     '<div class="seat-badge"><span class="badge-num"></span></div><div class="hand-badge hidden">✋</div>'+
+    '<div class="talk-badge">🎙<span class="wave">▂▄▆</span>講話中</div>'+
     '<div class="name-pill"></div>'+
     '<div class="dead-overlay hidden"><div class="dead-name"></div><div class="dead-stamp">淘汰</div></div>';
   p.el=el;
@@ -1346,6 +1359,128 @@ function layoutGrid(tiles,shareTile){
   if(stage.scrollTop!==keepScroll)stage.scrollTop=keepScroll;
   return cols;
 }
+
+/* ---------------- talking frame (voice activity) ----------------
+   Anyone actually talking gets a bright green frame + 🎙 badge on their
+   seat tile, including on their own device. Detection is by audio level,
+   not dominant-speaker alone: the local mic is analysed on this device
+   (so you see your own frame), and every remote audio track is analysed
+   here too (so everyone sees everyone; an aux mic-only device lights the
+   same seat tile). Muted / marked-out seats never light. The frame goes
+   out ~0.8s after the voice stops. */
+const TALK_RMS=0.014,TALK_PEAK=0.07,TALK_HOLD_MS=800,TALK_POLL_MS=100;
+const talkLastVoice=new Map(); // "seat:name" -> timestamp of last voice
+let talkCtx=null,talkTimer=null;
+const talkAnalysers=new Map(); // participant id -> {rawId,source,analyser,data}
+function talkKey(seat,name){return seat+":"+name;}
+function voiceLevel(rms,peak){return rms>TALK_RMS||peak>TALK_PEAK;}
+function isTalking(seat,name,now){
+  const t=talkLastVoice.get(talkKey(seat,name));
+  return !!t&&(now||Date.now())-t<TALK_HOLD_MS;
+}
+function markVoice(seat,name){
+  if(seat===null||seat===undefined||!name)return;
+  talkLastVoice.set(talkKey(seat,name),Date.now());
+  updateTalkingUI();
+}
+function seatDead(seat,name){
+  if(!state||seat<1)return false;
+  const occ=state.seats&&state.seats[seat];
+  return !!(occ&&occ.alive===false&&occ.name===name);
+}
+function ensureTalkCtx(){
+  try{
+    if(!talkCtx){
+      const AC=window.AudioContext||window.webkitAudioContext;
+      if(!AC)return null;
+      talkCtx=new AC();
+    }
+    if(talkCtx.state==="suspended")talkCtx.resume().catch(()=>{});
+    return talkCtx;
+  }catch(e){return null;}
+}
+document.addEventListener("pointerdown",()=>ensureTalkCtx(),true);
+document.addEventListener("keydown",()=>ensureTalkCtx(),true);
+function analyserFor(id,jitsiTrack){
+  const ctx=ensureTalkCtx();if(!ctx||!jitsiTrack)return null;
+  let raw=null;
+  try{raw=jitsiTrack.getTrack&&jitsiTrack.getTrack();}catch(e){}
+  if(!raw||raw.readyState==="ended")return null;
+  const cur=talkAnalysers.get(id);
+  if(cur&&cur.rawId===raw.id)return cur;
+  if(cur){try{cur.source.disconnect();}catch(e){}talkAnalysers.delete(id);}
+  try{
+    const source=ctx.createMediaStreamSource(new MediaStream([raw]));
+    const analyser=ctx.createAnalyser();
+    analyser.fftSize=512;analyser.smoothingTimeConstant=0.35;
+    source.connect(analyser); // analysis only, never to destination (no echo)
+    const rec={rawId:raw.id,source:source,analyser:analyser,
+      data:new Float32Array(analyser.fftSize)};
+    talkAnalysers.set(id,rec);
+    return rec;
+  }catch(e){return null;}
+}
+function trackVoice(id,jitsiTrack){
+  const rec=analyserFor(id,jitsiTrack);if(!rec)return false;
+  try{
+    if(rec.analyser.getFloatTimeDomainData)rec.analyser.getFloatTimeDomainData(rec.data);
+    else{
+      const bytes=new Uint8Array(rec.analyser.fftSize);
+      rec.analyser.getByteTimeDomainData(bytes);
+      for(let i=0;i<bytes.length;i++)rec.data[i]=(bytes[i]-128)/128;
+    }
+  }catch(e){return false;}
+  let sum=0,peak=0;
+  for(let i=0;i<rec.data.length;i++){
+    const v=rec.data[i];sum+=v*v;const a=Math.abs(v);if(a>peak)peak=a;
+  }
+  return voiceLevel(Math.sqrt(sum/rec.data.length),peak);
+}
+function pollTalking(){
+  if(!me)return;
+  const now=Date.now();
+  // own mic on this device (aux cam-only / muted / out: never lights)
+  if(!audioMuted&&auxMode!=="cam"&&!deadMuted&&!mySeatDead()&&
+     localTracks.audio&&trackVoice("local",localTracks.audio))
+    talkLastVoice.set(talkKey(me.seat,me.name),now);
+  // everyone else's audio as received here (aux mic device shares the seat)
+  participants.forEach(p=>{
+    if(p.isLocal||p.kind!=="camera"||p.placeholder)return;
+    if(p.seat===null||p.seat===undefined||p.audioMuted||!p.audioTrack)return;
+    if(seatDead(p.seat,p.name))return;
+    if(trackVoice(p.id,p.audioTrack))
+      talkLastVoice.set(talkKey(p.seat,p.name),now);
+  });
+  // drop stale / muted / out entries so the frame goes out promptly
+  talkLastVoice.forEach((t,k)=>{
+    if(now-t>=TALK_HOLD_MS){talkLastVoice.delete(k);return;}
+    const i=k.indexOf(":"),seat=+k.slice(0,i),name=k.slice(i+1);
+    if(seatDead(seat,name))talkLastVoice.delete(k);
+    else if(me&&seat===me.seat&&name===me.name&&(audioMuted||auxMode==="cam"||deadMuted))
+      talkLastVoice.delete(k);
+  });
+  updateTalkingUI();
+}
+function updateTalkingUI(){
+  const grid=$("videoGrid");if(!grid)return;
+  const now=Date.now();
+  [...grid.children].forEach(el=>{
+    if(el.dataset.seat===undefined)return;
+    const seat=+el.dataset.seat,name=el.dataset.pname||"";
+    el.classList.toggle("speaking",
+      isTalking(seat,name,now)&&!seatDead(seat,name)&&el.dataset.empty!=="1");
+  });
+}
+function startTalkPolling(){
+  if(talkTimer)return;
+  talkTimer=setInterval(pollTalking,TALK_POLL_MS);
+}
+function stopTalkPolling(){
+  if(talkTimer){clearInterval(talkTimer);talkTimer=null;}
+  talkLastVoice.clear();
+  talkAnalysers.forEach(rec=>{try{rec.source.disconnect();}catch(e){}});
+  talkAnalysers.clear();
+}
 function renderVideo(){
   if(!me)return;
   const grid=$("videoGrid");
@@ -1362,8 +1497,10 @@ function renderVideo(){
     const media=(state&&state.media)?state.media[mediaKey(p.seat,p.name)]:null;
     const dead=!!(p.seat>=1&&occ&&occ.alive===false);
     const hand=!!(p.hand||(occ&&occ.hand));
-    const domP=dominantSpeakerId?participants.get(dominantSpeakerId):null;
-    el.classList.toggle("speaking",!!domP&&(domP.id===p.id||(domP.seat===p.seat&&domP.name===p.name))&&!dead);
+    el.dataset.seat=(p.seat===null||p.seat===undefined)?"":p.seat;
+    el.dataset.pname=p.name||"";
+    el.dataset.empty=p.empty?"1":"";
+    el.classList.toggle("speaking",!dead&&!p.empty&&isTalking(p.seat,p.name));
     el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&p.kind==="camera"&&!dead);
     
     el.style.order=(shareTile&&p===shareTile)?"-1":"0";
@@ -1437,6 +1574,7 @@ function loadLib(domain){
   return libCache[domain];
 }
 async function teardownVideo(disposeLocal){
+  if(disposeLocal)stopTalkPolling();
   const conf=jitsiConference,conn=jitsiConnection;
   jitsiConference=null;jitsiConnection=null;conferenceJoined=false;dominantSpeakerId=null;
   participants.forEach(p=>{if(p.el)p.el.remove();});
@@ -1575,6 +1713,7 @@ function wireConference(conf,domain,gen,joinTimer){
     $("videoMsg").classList.add("hidden");
     try{conf.setDisplayName(displayName(me.seat,me.name));}catch(e){}
     syncLocalTile();
+    startTalkPolling();
     applyReceiverConstraints();
     onConferenceJoined();
   });
@@ -1637,7 +1776,19 @@ function wireConference(conf,domain,gen,joinTimer){
     renderVideo();
   });
   conf.on(E.DOMINANT_SPEAKER_CHANGED,id=>{
-    dominantSpeakerId=id;renderVideo();applyReceiverConstraints();
+    dominantSpeakerId=id;
+    const p=id?participants.get(id):null;
+    if(p&&!p.audioMuted&&!seatDead(p.seat,p.name))markVoice(p.seat,p.name);
+    applyReceiverConstraints();
+  });
+  // audio-level events when the library provides them (extra signal;
+  // the analyser polling above is the main path, incl. the local mic)
+  ["TRACK_AUDIO_LEVEL_CHANGED","AUDIO_LEVEL_CHANGED"].forEach(evName=>{
+    if(!E[evName])return;
+    try{conf.on(E[evName],(id,level)=>{
+      const p=participants.get(id);
+      if(p&&level>0.02&&!p.audioMuted&&!seatDead(p.seat,p.name))markVoice(p.seat,p.name);
+    });}catch(e){}
   });
   conf.on(E.MESSAGE_RECEIVED,(id,text)=>{
     if(typeof text==="string"&&text.indexOf("WM1:")===0){handleSyncText(text,"jitsi-text");return;}
@@ -1680,6 +1831,7 @@ function enforceDeadMute(){
 async function muteSelf(){
   const was=audioMuted;
   audioMuted=true;
+  if(me){talkLastVoice.delete(talkKey(me.seat,me.name));updateTalkingUI();}
   setRawEnabled(localTracks.audio,false);
   syncLocalTile();
   if(!was)publishMediaState();
