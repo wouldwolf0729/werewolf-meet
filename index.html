@@ -82,19 +82,16 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
    settled 4:3 size (layoutGrid). Video cover-fills, never stretched. */
 /* talking: blue-white frame like Google Meet (user screenshot), frame only,
    no 「講話中」 label */
-.vtile.speaking{border-color:#a8c7fa;z-index:3;
-  box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 16px 4px rgba(138,180,248,.75),inset 0 0 0 2px rgba(255,255,255,.85)}
-.vtile.turn{border-color:#2f7bff;box-shadow:0 0 0 2px rgba(47,123,255,.85),0 0 14px 3px rgba(47,123,255,.55)}
-/* designated speaker = blue frame (user request); actually talking =
-   blue-white frame inside it, darker blue stays as the outer ring */
-.vtile.turn.speaking{border-color:#a8c7fa;
-  box-shadow:0 0 0 2px rgba(211,227,253,.95),0 0 0 6px rgba(47,123,255,.95),0 0 16px 6px rgba(138,180,248,.65),inset 0 0 0 2px rgba(255,255,255,.85)}
+/* talking (incl. self) and designated speaker: SAME blue frame.
+   Not talking / not designated: no coloured frame (transparent). */
+.vtile.speaking,.vtile.turn,.vtile.turn.speaking{border-color:#2f7bff;z-index:3;
+  box-shadow:0 0 0 2px rgba(47,123,255,.9),0 0 16px 4px rgba(47,123,255,.6)}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
   object-fit:cover!important;object-position:center;background:#101827;
   transform:translateZ(0);backface-visibility:hidden}
 .vtile.screen video{object-fit:contain!important;background:#000}
-.vtile.screen{border-color:rgba(245,197,66,.85)}
+.vtile.screen{border-color:transparent}
 .vtile.screen .name-pill{background:rgba(120,82,0,.88)}
 .vtile .avatar{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
 .vtile .avatar .circle{width:auto;height:min(88px,78%);height:min(30cqw,78%);aspect-ratio:1;border-radius:50%;
@@ -117,7 +114,7 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   -webkit-text-stroke:1px rgba(96,54,0,.55);
   filter:drop-shadow(0 2px 1px rgba(0,0,0,.95))}
 .vtile .seat-badge.wide{font-size:23px;font-size:7.6cqw;min-width:48px;min-width:16cqw}
-.vtile.empty-tile{background:#141b29;border-color:#232f47}
+.vtile.empty-tile{background:#141b29;border-color:transparent}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
 /* tile ... menu: mouse hover (desktop) or tap tile (phone) reveals ⋯ */
@@ -2409,7 +2406,7 @@ function layoutGrid(tiles,shareTile){
    here too (so everyone sees everyone; an aux mic-only device lights the
    same seat tile). Muted / marked-out seats never light. The frame goes
    out ~0.8s after the voice stops. */
-const TALK_RMS=0.014,TALK_PEAK=0.07,TALK_HOLD_MS=800,TALK_POLL_MS=100;
+const TALK_RMS=0.008,TALK_PEAK=0.04,TALK_HOLD_MS=800,TALK_POLL_MS=100;
 const talkLastVoice=new Map(); // "seat:name" -> timestamp of last voice
 let talkCtx=null,talkTimer=null;
 const talkAnalysers=new Map(); // participant id -> {rawId,source,analyser,data}
@@ -2490,6 +2487,13 @@ function pollTalking(){
     if(p.seat===null||p.seat===undefined||p.audioMuted||!p.audioTrack)return;
     if(seatDead(p.seat,p.name))return;
     if(trackVoice(p.id,p.audioTrack))
+      talkLastVoice.set(talkKey(p.seat,p.name),now);
+  });
+  // server dominant-speaker fallback (analyser may be blocked on some
+  // phones): unmuted dominant speaker counts as talking
+  if(dominantSpeakerId)participants.forEach(p=>{
+    if(p.id===dominantSpeakerId&&!p.isLocal&&p.kind==="camera"&&
+       p.seat!==null&&p.seat!==undefined&&!p.audioMuted&&!seatDead(p.seat,p.name))
       talkLastVoice.set(talkKey(p.seat,p.name),now);
   });
   // drop stale / muted / out entries so the frame goes out promptly
@@ -4245,7 +4249,7 @@ function recDrawTile(c,x,y,w,h,t){
     typeof isTalking==="function"&&isTalking(t.seat,t.name);
   if(isSpeaker||talking){
     c.save();
-    c.strokeStyle=isSpeaker?"#2f7bff":"#a8c7fa";
+    c.strokeStyle="#2f7bff";
     c.lineWidth=isSpeaker?5:4;
     c.strokeRect(x+2,y+2,w-4,h-4);
     c.restore();
