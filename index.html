@@ -1265,22 +1265,44 @@ function applyReceiverConstraints(){
       if(r&&r.catch)r.catch(()=>{});}}catch(e){}
   },250);
 }
-/* frozen-tile watchdog: a remote tile whose clock stops advancing
-   (network stall / background freeze) is re-attached automatically */
+/* frozen-tile watchdog: a tile whose clock/frames stop advancing for
+   about 1.4s (network stall / background freeze) is re-attached
+   automatically, so recovery lands within roughly 1-2 seconds.
+   Paused, camera-off, out-overlay, night and background states are
+   skipped (and their timers reset) to avoid false triggers, and a
+   per-tile cooldown stops repeated re-attach flicker. */
 const frozenWatch=new Map();
 setInterval(()=>{
-  if(!me||!conferenceJoined||document.visibilityState!=="visible")return;
+  const now=Date.now();
+  if(!me||!conferenceJoined||document.visibilityState!=="visible"||
+     (state&&state.night)){frozenWatch.clear();return;}
+  const seen=new Set();
   participants.forEach(p=>{
-    if(!p.el||!p.videoTrack||p.videoMuted||!trackAlive(p.videoTrack))return;
+    seen.add(p.id);
+    const occ=(state&&p.seat>=1&&state.seats)?state.seats[p.seat]:null;
+    const dead=!!(occ&&occ.alive===false);
+    if(!p.el||!p.videoTrack||p.videoMuted||dead||!trackAlive(p.videoTrack)){
+      frozenWatch.delete(p.id);return;}
     const v=p.el.querySelector("video");
-    if(!v||v.paused||v.readyState<2)return;
+    if(!v||v.paused||v.readyState<2){frozenWatch.delete(p.id);return;}
+    let frames=null;
+    try{const q=v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality();
+      if(q&&typeof q.totalVideoFrames==="number")frames=q.totalVideoFrames;}catch(e){}
     const prev=frozenWatch.get(p.id);
-    if(prev&&Math.abs(v.currentTime-prev.t)<0.01){
-      if(prev.miss>=1){attachVideo(p);frozenWatch.set(p.id,{t:v.currentTime,miss:0});}
-      else frozenWatch.set(p.id,{t:v.currentTime,miss:prev.miss+1});
-    }else frozenWatch.set(p.id,{t:v.currentTime,miss:0});
+    if(!prev){frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:0});return;}
+    const advanced=v.currentTime>prev.t+0.02||
+      (frames!==null&&prev.frames!==null&&frames>prev.frames);
+    if(advanced){
+      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:prev.cool||0});
+      return;
+    }
+    if(now-prev.since>=1400&&now>=(prev.cool||0)){
+      attachVideo(p); // re-attach + play()
+      frozenWatch.set(p.id,{t:v.currentTime,frames:frames,since:now,cool:now+4000});
+    }
   });
-},3000);
+  frozenWatch.forEach((_,id)=>{if(!seen.has(id))frozenWatch.delete(id);});
+},400);
 /* re-plan as people join/leave or the network changes */
 setInterval(()=>{if(me&&conferenceJoined)applyReceiverConstraints();},5000);
 try{if(navigator.connection&&navigator.connection.addEventListener)
