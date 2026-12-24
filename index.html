@@ -129,6 +129,12 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .num-side .ns-police.down{background:rgba(220,38,38,.95)}
 .vtile .num-side .ns-police.badge{background:linear-gradient(160deg,#fbbf24,#d97706);color:#451a03}
 .vtile .num-side .ns-mic{font-size:22px;font-size:7.5cqw;filter:drop-shadow(0 2px 3px #000)}
+/* my private identity note （標記身份）: text pill right of the top-left
+   number badge, stored on THIS device only, never broadcast/recorded */
+.vtile .num-side .ns-mark{font-size:18px;font-size:clamp(14px,6.4cqw,23px);font-weight:900;
+  padding:7px 12px;padding:2cqw 3.8cqw;border-radius:999px;color:#fff;white-space:nowrap;
+  background:rgba(124,58,237,.94);border:2px solid rgba(255,255,255,.9);
+  box-shadow:0 2px 8px rgba(0,0,0,.65)}
 .vtile.empty-tile{background:#141b29;border-color:transparent}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
@@ -137,7 +143,8 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   border:1px solid rgba(255,255,255,.55);background:rgba(0,0,0,.6);color:#fff;font-size:22px;font-weight:900;
   line-height:1;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .15s;padding:0}
 .vtile:hover .tile-menu-btn,.vtile:focus-within .tile-menu-btn,.vtile.show-menu-btn .tile-menu-btn{opacity:1;pointer-events:auto}
-#tileMenu{position:fixed;z-index:220;min-width:200px;max-width:min(280px,92vw);background:#1d2942;
+#tileMenu{position:fixed;z-index:220;min-width:200px;max-width:min(300px,92vw);
+  max-height:min(78dvh,560px);overflow-y:auto;background:#1d2942;
   border:1px solid var(--line);border-radius:14px;padding:10px;box-shadow:0 12px 36px rgba(0,0,0,.65)}
 #tileMenu.hidden{display:none}
 .tile-menu-title{font-weight:900;font-size:16px;margin:2px 4px 8px;overflow-wrap:anywhere}
@@ -147,6 +154,9 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .tile-menu-item:hover,.tile-menu-item:active{background:#3a5078}
 .tile-menu-item:disabled{opacity:.45;cursor:default}
 #tileMenu .vol-row{margin-top:8px}
+.tile-menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tile-menu-grid .tile-menu-item{margin:0;text-align:center;padding:12px 4px}
+.tile-menu-item.on{outline:3px solid var(--accent);background:#4c2a85}
 .vtile .name-pill{position:absolute;left:2.6cqw;bottom:2.6cqw;z-index:4;max-width:58%;
   background:rgba(0,0,0,.68);color:#fff;font-size:15px;font-size:clamp(11px,5cqw,16px);font-weight:700;padding:4px 10px;padding:1.3cqw 3.3cqw;border-radius:999px;
   white-space:nowrap;overflow:hidden;display:flex;align-items:center;gap:5px;gap:1.6cqw}
@@ -730,7 +740,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <h3>🎛 房間控制</h3>
         <div id="identityWrap" class="hidden" style="border:2px solid var(--accent);border-radius:14px;padding:12px;margin:10px 0;background:rgba(255,193,7,.08)">
           <label style="font-size:19px;font-weight:900">🃏 身份區（只有主持位看得到）</label>
-          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。</div>
+          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。抽籤後玩家和觀戰點玩家「⋯」→「標記身份」，可以選這個板子的身份標在號碼牌右邊（每個人自己的筆記，只自己看得到）。</div>
           <label for="identityBoardSel">選板子（10人）</label>
           <select id="identityBoardSel">
             <option value="">自行輸入（不選板子）</option>
@@ -952,7 +962,7 @@ function defaultState(mode,hostSeat,hostName){
   const seats={},hosts=[];
   if(hostSeat===0)hosts.push({name:hostName,online:true,hand:false,main:true});
   else seats[hostSeat]={name:hostName,alive:true,host:true,main:true,online:true};
-  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},police:{},speaker:null,direction:"forward",night:false,
+  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},police:{},identityBoardInfo:null,speaker:null,direction:"forward",night:false,
     epoch:1,mainHost:{name:hostName,seat:hostSeat},
     timer:{duration:120,remaining:120,running:false,endsAt:null,label:"一般發言",finished:false}};
 }
@@ -977,6 +987,16 @@ function normalizeState(st){
   if(typeof st.serverSince!=="number"||!st.serverSince)st.serverSince=Date.now();
   if(!st.media)st.media={};
   if(!st.police||typeof st.police!=="object")st.police={};
+  /* board composition for 標記身份 menu: role names only, the actual
+     per-seat assignment never enters the broadcast state */
+  if(st.identityBoardInfo){
+    const bi=st.identityBoardInfo;
+    if(!bi||!Array.isArray(bi.roles)||!bi.roles.length)st.identityBoardInfo=null;
+    else st.identityBoardInfo={name:String(bi.name||"").slice(0,30),
+      roles:bi.roles.slice(0,12).map(r=>String(r||"").slice(0,20)).filter(Boolean),
+      drawId:String(bi.drawId||"")};
+    if(st.identityBoardInfo&&!st.identityBoardInfo.roles.length)st.identityBoardInfo=null;
+  }
   {let seenBadge=false;Object.keys(st.police).forEach(k=>{
     if(st.police[k]==="badge"){if(seenBadge)delete st.police[k];else seenBadge=true;}});}
   if(!st.devices)st.devices={};
@@ -1441,6 +1461,7 @@ function updateControlUI(){
     :ctl
     ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。藍框是目前發言者。"
     :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。藍框是目前發言者。";
+  $("seatHint").textContent+=" 標記身份：點玩家畫面「⋯」→「標記身份」，標在號碼牌右邊，只有你自己看得到。";
 }
 function setSync(kind,text){
   const d=$("syncDot");d.className=kind==="ok"?"":(kind==="off"?"off":"wait");
@@ -2671,10 +2692,66 @@ function stopTalkPolling(){
   talkAnalysers.forEach(rec=>{try{rec.source.disconnect();}catch(e){}});
   talkAnalysers.clear();
 }
+/* ---- 標記身份： my private identity notes on other players ----
+   Players/spectators tap a player's ⋯ -> 標記身份 and pick from the
+   identities of the board the host drew （抽籤填入）; the mark shows
+   right of that tile's top-left number badge. Marks live ONLY on
+   this device (localStorage per room, keyed by nickname so they
+   follow the person across seat swaps): never sent to the room,
+   never in the recording, other people cannot see them. A re-draw
+   (new drawId) clears my marks for the new game. */
+let myMarks={},myMarksRoom=null,myMarksDrawId=null;
+function myMarksKey(){return "werewolf-meet-my-marks-"+(me?me.code:"");}
+function loadMyMarks(){
+  if(!me)return;
+  if(myMarksRoom!==me.code){
+    myMarksRoom=me.code;myMarks={};myMarksDrawId=null;
+    try{const r=JSON.parse(localStorage.getItem(myMarksKey())||"null");
+      if(r&&typeof r==="object"){myMarks=r.marks||{};myMarksDrawId=r.drawId||null;}}catch(e){}
+  }
+  const drawId=(state&&state.identityBoardInfo&&state.identityBoardInfo.drawId)||null;
+  if(drawId&&myMarksDrawId&&drawId!==myMarksDrawId){
+    myMarks={};myMarksDrawId=drawId;saveMyMarks(); // host re-drew: new game
+  }else if(drawId&&!myMarksDrawId){myMarksDrawId=drawId;}
+}
+function saveMyMarks(){
+  if(!me)return;
+  try{localStorage.setItem(myMarksKey(),
+    JSON.stringify({marks:myMarks,drawId:myMarksDrawId}));}catch(e){}
+}
+function myMarkFor(name){
+  if(!name||name==="空位")return "";
+  loadMyMarks();return myMarks[name]||"";
+}
+function setMyMark(seat,name,role){
+  if(!me||seat<1||!name)return;
+  loadMyMarks();
+  if(role)myMarks[name]=role;else delete myMarks[name];
+  saveMyMarks();renderVideo();
+  toast(role?("已標記 "+displayName(seat,name)+"："+role+"（只自己看得到）")
+            :("已清除 "+displayName(seat,name)+" 的身份標記"));
+}
+/* role choices for the mark menu: the drawn board's identities
+   (duplicates folded with a count), else every board's roles */
+function markRoleChoices(){
+  const bi=state&&state.identityBoardInfo;
+  let roles=null,boardName="";
+  if(bi&&Array.isArray(bi.roles)&&bi.roles.length){roles=bi.roles;boardName=bi.name||"";}
+  else if(typeof IDENTITY_BOARDS!=="undefined"){
+    roles=[];Object.values(IDENTITY_BOARDS).forEach(b=>
+      b.roles.forEach(r=>{if(!roles.includes(r))roles.push(r);}));
+  }else roles=[];
+  const counts={};roles.forEach(r=>counts[r]=(counts[r]||0)+1);
+  const seen=new Set(),out=[];
+  roles.forEach(r=>{if(!seen.has(r)){seen.add(r);
+    out.push({role:r,count:counts[r]});}});
+  return {boardName:boardName,choices:out};
+}
+
 /* ---- tile ⋯ menu beside the tile ---- */
 let tileMenuSeat=null;
 function closeTileMenu(){const m=$("tileMenu");if(m)m.classList.add("hidden");tileMenuSeat=null;}
-function openTileMenu(el){
+function openTileMenu(el,showMark){
   if(!me||!state||!el)return;
   const seat=el.dataset.seat===""?null:+el.dataset.seat;
   const name=el.dataset.pname||"";
@@ -2693,6 +2770,36 @@ function openTileMenu(el){
       :((occ&&occ.alive===false)?"已出局":(state.speaker===seat?"發言中":"存活"))+
        ((occ&&occ.main)?"・主主持":(occ&&occ.coHost)?"・共同主持":""));
   menu.appendChild(info);
+  const curMark=(!empty&&seat>=1)?myMarkFor(name):"";
+  if(showMark&&!empty&&seat>=1){
+    /* 標記身份 submenu: identities from the board the host drew */
+    const rc=markRoleChoices();
+    const sub=document.createElement("div");sub.className="tile-menu-info";
+    sub.textContent=(rc.boardName?("板子「"+rc.boardName+"」的身份。"):"主持還沒抽籤，先列全部板子的身份。")+
+      "選一個標在他號碼牌右邊，只有你自己看得到，別人看不到。";
+    menu.appendChild(sub);
+    const grid=document.createElement("div");grid.className="tile-menu-grid";
+    menu.appendChild(grid);
+    rc.choices.forEach(ch=>{
+      const b=document.createElement("button");b.type="button";
+      b.className="tile-menu-item"+(curMark===ch.role?" on":"");
+      b.textContent=(curMark===ch.role?"✓ ":"")+ch.role+
+        (ch.count>1?" ×"+ch.count:"");
+      b.onclick=e=>{e.stopPropagation();closeTileMenu();
+        setMyMark(seat,name,ch.role);};
+      grid.appendChild(b);
+    });
+    const addMarkBtn=(label,fn,disabled)=>{
+      const b=document.createElement("button");b.type="button";
+      b.className="tile-menu-item";b.textContent=label;b.disabled=!!disabled;
+      b.onclick=e=>{e.stopPropagation();closeTileMenu();fn();};
+      menu.appendChild(b);return b;};
+    addMarkBtn("⚪ 清除標記",()=>setMyMark(seat,name,""),!curMark);
+    addMarkBtn("⬅ 返回",()=>openTileMenu(el));
+    menu.classList.remove("hidden");
+    placeTileMenu(el,menu);
+    return;
+  }
   const add=(label,fn,disabled)=>{
     const b=document.createElement("button");b.type="button";
     b.className="tile-menu-item";b.textContent=label;b.disabled=!!disabled;
@@ -2707,6 +2814,9 @@ function openTileMenu(el){
         if(confirm("跟 "+displayName(seat,name)+" 換位置？你坐下這個座位，他改成觀戰。"))
           requestRoleChange(seat);});
   }
+  if(!empty&&seat>=1)
+    add("🏷 標記身份"+(curMark?"（目前："+curMark+"）":"")+"・只自己看得到",
+      ()=>openTileMenu(el,true));
   if(!empty&&canControl()&&seat>=1)
     add("🎤 發言（指定發言者）",()=>setSpeaker(seat,true));
   if(!empty&&!isSelf&&seat>=1&&me.seat>=0){
@@ -2738,6 +2848,9 @@ function openTileMenu(el){
   }
   if(!empty&&!isSelf)menu.appendChild(volumeRow(name));
   menu.classList.remove("hidden");
+  placeTileMenu(el,menu);
+}
+function placeTileMenu(el,menu){
   /* place beside the tile, clamped to the screen */
   const r=el.getBoundingClientRect();
   const mw=menu.offsetWidth,mh=menu.offsetHeight;
@@ -2807,7 +2920,12 @@ function renderVideo(){
        上警/退水/警徽 (警徽 also keeps the gold sheriff star).
        Mic state 🎤/🔇 stays right of the 號碼｜暱稱 name pill. */
     const ns=el.querySelector(".num-side");
-    if(ns){if(ns._html!==""){ns._html="";ns.innerHTML="";}ns.classList.add("hidden");}
+    if(ns){/* my private identity mark, right of the number badge */
+      const mk=(!p.empty&&p.seat>=1)?myMarkFor(p.name):"";
+      const nsHtml=mk?'<span class="ns-mark" title="我標記的身份（只自己看得到）">'+
+        esc(mk)+"</span>":"";
+      if(ns._html!==nsHtml){ns._html=nsHtml;ns.innerHTML=nsHtml;}
+      ns.classList.toggle("hidden",!mk);}
     if(pb){const showPb=!!ptxt&&!dead&&!p.empty;
       const phtml=!showPb?"":(pv==="badge"
         ?'<span class="pb-star">'+POLICE_BADGE_SVG+'</span><span>警徽</span>'
@@ -4235,6 +4353,10 @@ $("identityDrawBtn").onclick=()=>{
   identityCards={};identitySent={};identityAcked={};
   roles.forEach((role,i)=>{identityCards[i+1]=role;});
   identityRowsSig="";saveIdentityStore();renderIdentityPanel();
+  /* tell the room which board was drawn (role names only, not who got
+     what) so players'/spectators' 標記身份 menu lists these identities */
+  publishIdentityBoard({name:board.name,roles:board.roles.slice(),
+    drawId:Date.now()+"-"+Math.random().toString(36).slice(2,8)});
   toast("🎲 "+board.name+" 已抽籤填入1～10號"+
     (state.mode>10?"（12人房的11、12號已清空，請自己補身份）":"")+
     "，再按同時領身份");
@@ -4245,8 +4367,22 @@ $("identityClearBtn").onclick=()=>{
   if(!canIdentity())return;
   if(!confirm("清除全部身份輸入和領身份紀錄？"))return;
   identityCards={};identitySent={};identityAcked={};identityRowsSig="";
-  saveIdentityStore();renderIdentityPanel();toast("身份已清除");
+  identityBoard="";const bs=$("identityBoardSel");if(bs)bs.value="";
+  saveIdentityStore();renderIdentityPanel();
+  publishIdentityBoard(null);
+  toast("身份已清除");
 };
+/* board composition -> room state (host-seat occupant may not be the
+   sync main host, so route it through the main host like 警徽） */
+function publishIdentityBoard(info){
+  if(!me||!state)return;
+  if(isMainHost()){
+    normalizeState(state);state.identityBoardInfo=info;hostChanged();
+  }else{
+    sendSync({type:"identityBoard",fromSeat:me.seat,fromName:me.name,info:info});
+    state.identityBoardInfo=info;renderVideo(); // optimistic, host confirms
+  }
+}
 let identityCurrent=null,identityTimer=null,identityLastKey="",identityLastAt=0;
 function showIdentityCard(seat,identity,autoClose){
   /* Simultaneous / remaining reveal auto-closes after 2 seconds;
@@ -5896,6 +6032,13 @@ function hostOnData(conn,data,via){
       :(fromSeat>=1?seatOccupant(fromSeat):null);
     if(occ&&occ.name===name&&fromOcc&&fromOcc.name===fromName&&name!==fromName){
       applyBadgeUnique(name);hostChanged();
+    }
+  }else if(data.type==="identityBoard"){
+    const fromName=String(data.fromName||"");
+    const hostOcc=mergedHosts().find(h=>h.name===fromName);
+    if(+data.fromSeat===0&&hostOcc){
+      state.identityBoardInfo=data.info||null;
+      normalizeState(state);hostChanged();
     }
   }else if(data.type==="dmChat"){
     handleDmChat(data);
