@@ -114,14 +114,20 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   -webkit-text-stroke:1px rgba(96,54,0,.55);
   filter:drop-shadow(0 2px 1px rgba(0,0,0,.95))}
 .vtile .seat-badge.wide{font-size:23px;font-size:7.6cqw;min-width:48px;min-width:16cqw}
-/* identity/status label emoji immediately right of the seat number:
-   🙋上警 🙅退水 🏅警徽 and 🔇 mic-off, vertically centred on the badge */
+/* identity/status TEXT label immediately right of the seat number
+   (上警/退水/警徽 words, not emoji) plus 🔇 mic-off, centred on badge */
 .vtile .num-side{position:absolute;top:6px;top:2cqw;left:58px;left:18.5cqw;z-index:6;
-  height:46px;height:15cqw;display:flex;align-items:center;gap:2px;gap:.6cqw;
-  font-size:24px;font-size:8cqw;line-height:1;white-space:nowrap;pointer-events:none;
-  filter:drop-shadow(0 2px 3px #000)}
+  height:46px;height:15cqw;display:flex;align-items:center;gap:3px;gap:1cqw;
+  line-height:1;white-space:nowrap;pointer-events:none}
 .vtile .seat-badge.wide+.num-side{left:62px;left:19.5cqw}
 .vtile .num-side.hidden{display:none}
+.vtile .num-side .ns-police{font-size:14px;font-size:clamp(11px,4.6cqw,16px);font-weight:900;
+  padding:5px 9px;padding:1.4cqw 2.8cqw;border-radius:999px;color:#fff;
+  border:2px solid rgba(255,255,255,.85);box-shadow:0 2px 8px rgba(0,0,0,.65)}
+.vtile .num-side .ns-police.up{background:rgba(37,99,235,.92)}
+.vtile .num-side .ns-police.down{background:rgba(220,38,38,.95)}
+.vtile .num-side .ns-police.badge{background:linear-gradient(160deg,#fbbf24,#d97706);color:#451a03}
+.vtile .num-side .ns-mic{font-size:22px;font-size:7.5cqw;filter:drop-shadow(0 2px 3px #000)}
 .vtile.empty-tile{background:#141b29;border-color:transparent}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
@@ -2787,23 +2793,25 @@ function renderVideo(){
     const pb=el.querySelector(".police-badge");
     const pv=(!p.empty&&p.seat>=1&&state&&state.police)?state.police[p.name]:"";
     const ptxt=pv==="up"?"上警":pv==="down"?"退水":pv==="badge"?"警徽":"";
-    /* label emoji right of the seat number (user request): sheriff
-       status 🙋/🙅/🏅 plus 🔇 while the mic is off (me or others);
-       opening the mic removes 🔇. Bottom-right status pill stays. */
+    /* identity TEXT label right of the seat number (user correction:
+       words 上警/退水/警徽, not emoji) plus 🔇 while the mic is off
+       (me or others); opening the mic removes 🔇. The gold sheriff
+       star stays bottom-right; no duplicate text pill there. */
     const ns=el.querySelector(".num-side");
     if(ns){
       const micOff=!p.empty&&tileMicOff(p,media);
-      const sideTxt=(dead||p.empty)?"":
-        ((pv==="up"?"🙋":pv==="down"?"🙅":pv==="badge"?"🏅":"")+(micOff?"🔇":""));
-      if(ns.textContent!==sideTxt)ns.textContent=sideTxt;
-      ns.classList.toggle("hidden",!sideTxt);
+      const sideHtml=(dead||p.empty)?"":
+        ((ptxt?'<span class="ns-police '+pv+'">'+ptxt+"</span>":"")+
+         (micOff?'<span class="ns-mic">🔇</span>':""));
+      if(ns._html!==sideHtml){ns._html=sideHtml;ns.innerHTML=sideHtml;}
+      ns.classList.toggle("hidden",!sideHtml);
       const sideTitle=[ptxt,micOff?"麥克風關":""].filter(Boolean).join("・");
       if(ns.title!==sideTitle){ns.title=sideTitle;ns.setAttribute("aria-label",sideTitle);}
     }
-    if(pb){const phtml=pv==="badge"?POLICE_BADGE_SVG:ptxt;
+    if(pb){const phtml=pv==="badge"?POLICE_BADGE_SVG:"";
       if(pb._html!==phtml){pb._html=phtml;pb.innerHTML=phtml;}
       pb.title=ptxt;pb.setAttribute("aria-label",ptxt);
-      pb.dataset.v=pv||"";pb.classList.toggle("hidden",!ptxt||dead);}
+      pb.dataset.v=pv||"";pb.classList.toggle("hidden",pv!=="badge"||dead);}
     if(pill.innerHTML!==pillHtml)pill.innerHTML=pillHtml;
     const pillD=(dead||p.empty)?"none":"";
     if(pill.style.display!==pillD)pill.style.display=pillD;
@@ -4411,16 +4419,30 @@ function recDrawTile(c,x,y,w,h,t){
     c.fillStyle="#f2c94c";c.textAlign="center";c.textBaseline="middle";
     c.font="900 "+Math.round(bs*0.55)+"px sans-serif";
     c.fillText(t.seat===0?"主":String(t.seat),x+6+bs/2,y+6+bs/2+1);
-    /* label emoji right of the seat number, same as on screen */
+    /* identity TEXT label right of the seat number, same as on screen */
     if(!t.empty&&!dead){
       const pv0=(t.seat>=1&&state&&state.police)?state.police[t.name]:"";
-      const sideTxt=(pv0==="up"?"🙋":pv0==="down"?"🙅":pv0==="badge"?"🏅":"")+
-        (tileMicOff(t,media)?"🔇":"");
-      if(sideTxt){
+      const ptxt0=pv0==="up"?"上警":pv0==="down"?"退水":pv0==="badge"?"警徽":"";
+      let sx=x+6+bs+5;const sy=y+6+bs/2;
+      if(ptxt0){
+        c.font="900 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
+        const tw0=c.measureText(ptxt0).width+18,ph0=Math.max(22,h*0.14);
+        c.fillStyle=pv0==="up"?"rgba(37,99,235,.92)":
+          pv0==="down"?"rgba(220,38,38,.95)":"rgba(217,119,6,.95)";
+        if(c.roundRect){c.beginPath();c.roundRect(sx,sy-ph0/2,tw0,ph0,ph0/2);c.fill();}
+        else c.fillRect(sx,sy-ph0/2,tw0,ph0);
+        c.strokeStyle="rgba(255,255,255,.85)";c.lineWidth=2;
+        if(c.roundRect){c.beginPath();c.roundRect(sx,sy-ph0/2,tw0,ph0,ph0/2);c.stroke();}
+        c.fillStyle=pv0==="badge"?"#451a03":"#fff";
+        c.textAlign="center";c.textBaseline="middle";
+        c.fillText(ptxt0,sx+tw0/2,sy+1);
+        sx+=tw0+5;
+      }
+      if(tileMicOff(t,media)){
         c.font=Math.round(bs*0.62)+"px sans-serif";
         c.textAlign="left";c.textBaseline="middle";
         c.shadowColor="rgba(0,0,0,.8)";c.shadowBlur=4;c.shadowOffsetY=2;
-        c.fillText(sideTxt,x+6+bs+5,y+6+bs/2+1);
+        c.fillText("🔇",sx,sy+1);
         c.shadowColor="transparent";c.shadowBlur=0;c.shadowOffsetY=0;
       }
     }
@@ -4457,14 +4479,6 @@ function recDrawTile(c,x,y,w,h,t){
      c.fillStyle="#78350f";c.textAlign="center";c.textBaseline="middle";
      c.font="900 5.6px sans-serif";c.fillText("SHERIFF",32,31.4);
      c.restore();
-   }else if(ptxt&&!dead){
-     c.font="900 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
-     const tw2=c.measureText(ptxt).width+18,ph2=Math.max(22,h*0.14);
-     c.fillStyle=pv==="up"?"rgba(37,99,235,.92)":"rgba(220,38,38,.95)";
-     if(c.roundRect){c.beginPath();c.roundRect(x+w-tw2-6,y+h-ph2-6,tw2,ph2,ph2/2);c.fill();}
-     else c.fillRect(x+w-tw2-6,y+h-ph2-6,tw2,ph2);
-     c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
-     c.fillText(ptxt,x+w-tw2/2-6,y+h-ph2/2-5);
    }}
   if(t.hand){
     c.font=Math.round(h*0.18)+"px sans-serif";
