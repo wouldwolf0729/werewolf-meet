@@ -709,7 +709,18 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <h3>🎛 房間控制</h3>
         <div id="identityWrap" class="hidden" style="border:2px solid var(--accent);border-radius:14px;padding:12px;margin:10px 0;background:rgba(255,193,7,.08)">
           <label style="font-size:19px;font-weight:900">🃏 身份區（只有主持位看得到）</label>
-          <div class="hint" style="margin-top:0">先輸入每位玩家的身份，再按數字按鈕（1～10／12）私訊該玩家領身份；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。</div>
+          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。</div>
+          <label for="identityBoardSel">選板子（10人）</label>
+          <select id="identityBoardSel">
+            <option value="">自行輸入（不選板子）</option>
+            <option value="xunxiang">10人尋香識命</option>
+            <option value="heishi">10人黑市商人</option>
+            <option value="xuemo">10人血月獵魔人</option>
+            <option value="hunxue">10人混血兒烏鴉</option>
+          </select>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="button" id="identityDrawBtn" class="primary" style="width:100%;padding:12px">🎲 抽籤填入（隨機分到1～10號）</button>
+          </div>
           <div class="btn-row" style="margin-top:10px">
             <button type="button" id="identityAllBtn" class="primary">同時領身份</button>
             <button type="button" id="identityRestBtn" class="blue">剩餘的人領身份</button>
@@ -860,7 +871,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
     <div class="box">
       <div class="q" id="identityPromptWho">你的身份</div>
       <div class="card-name" id="identityPromptCard"></div>
-      <div class="sub">只有你看得到，看完按關閉</div>
+      <div class="sub" id="identityPromptSub">只有你看得到，看完按關閉</div>
       <button type="button" id="identityPromptClose" class="primary">關閉</button>
     </div>
   </div>
@@ -4049,23 +4060,29 @@ $("chatForm").onsubmit=e=>{
 function canIdentity(){
   return !!me&&!!state&&me.seat===0&&!isSpectator()&&!auxMode;
 }
-let identityCards={},identitySent={},identityAcked={},identityRoomCode=null;
+let identityCards={},identitySent={},identityAcked={},identityRoomCode=null,identityBoard="";
+const IDENTITY_BOARDS={
+  xunxiang:{name:"10人尋香識命",roles:["尋香魅影","黑狼王","狼人","覺醒預言家","女巫","獵人","守衛","平民","平民","平民"]},
+  heishi:{name:"10人黑市商人",roles:["黑狼王","狼兄","狼弟","預言家","女巫","獵人","黑市商人","平民","平民","平民"]},
+  xuemo:{name:"10人血月獵魔人",roles:["血月使者","黑狼王","狼人","預言家","女巫","白癡","獵魔人","平民","平民","平民"]},
+  hunxue:{name:"10人混血兒烏鴉",roles:["狼人","狼人","狼人","預言家","女巫","白癡","烏鴉","平民","平民","平民"]}
+};
 let identityQueue=[],identityShowing=false,identityRowsSig="";
 function identityStoreKey(){return "werewolf-meet-identities-"+(me?me.code:"");}
 function loadIdentityStore(){
   if(!me||identityRoomCode===me.code)return;
-  identityRoomCode=me.code;identityCards={};identitySent={};identityAcked={};
+  identityRoomCode=me.code;identityCards={};identitySent={};identityAcked={};identityBoard="";
   identityRowsSig="";
   try{
     const r=JSON.parse(localStorage.getItem(identityStoreKey())||"null");
     if(r&&typeof r==="object"){
-      identityCards=r.cards||{};identitySent=r.sent||{};identityAcked=r.acked||{};}
+      identityCards=r.cards||{};identitySent=r.sent||{};identityAcked=r.acked||{};identityBoard=r.board||"";}
   }catch(e){}
 }
 function saveIdentityStore(){
   if(!me)return;
   try{localStorage.setItem(identityStoreKey(),JSON.stringify(
-    {cards:identityCards,sent:identitySent,acked:identityAcked}));}catch(e){}
+    {cards:identityCards,sent:identitySent,acked:identityAcked,board:identityBoard}));}catch(e){}
 }
 function renderIdentityPanel(){
   const wrap=$("identityWrap");if(!wrap)return;
@@ -4073,6 +4090,8 @@ function renderIdentityPanel(){
   wrap.classList.toggle("hidden",!show);
   if(!show){const r=$("identityRows");if(r)r.innerHTML="";identityRowsSig="";return;}
   loadIdentityStore();
+  const boardSel=$("identityBoardSel");
+  if(boardSel&&boardSel.value!==identityBoard)boardSel.value=identityBoard;
   const merged=mergedSeats();
   const sig=state.mode+"|"+Array.from({length:state.mode},(_,i)=>
     merged[i+1]?merged[i+1].name:"").join(",");
@@ -4154,8 +4173,28 @@ function revealIdentities(remainingOnly){
   }
   renderIdentityPanel();
   toast(sent?("已私訊 "+sent+" 位玩家領身份"+(skip?"，"+skip+" 位沒送出（沒輸入身份或連線中）":""))
+            :remainingOnly?"大家都領過了；要再領一次請按「同時領身份」（不限次數）"
             :"沒有送出：請先輸入身份，確認玩家已入座");
 }
+$("identityBoardSel").onchange=e=>{identityBoard=e.target.value;saveIdentityStore();};
+$("identityDrawBtn").onclick=()=>{
+  if(!canIdentity())return;
+  loadIdentityStore();
+  const board=IDENTITY_BOARDS[$("identityBoardSel").value];
+  if(!board){toast("請先在上面下拉選一個板子，再按抽籤填入");return;}
+  identityBoard=$("identityBoardSel").value;
+  const roles=board.roles.slice();
+  for(let i=roles.length-1;i>0;i--){ // Fisher-Yates shuffle
+    const j=Math.floor(Math.random()*(i+1));
+    const t=roles[i];roles[i]=roles[j];roles[j]=t;
+  }
+  identityCards={};identitySent={};identityAcked={};
+  roles.forEach((role,i)=>{identityCards[i+1]=role;});
+  identityRowsSig="";saveIdentityStore();renderIdentityPanel();
+  toast("🎲 "+board.name+" 已抽籤填入1～10號"+
+    (state.mode>10?"（12人房的11、12號已清空，請自己補身份）":"")+
+    "，再按同時領身份");
+};
 $("identityAllBtn").onclick=()=>revealIdentities(false);
 $("identityRestBtn").onclick=()=>revealIdentities(true);
 $("identityClearBtn").onclick=()=>{
@@ -4166,12 +4205,10 @@ $("identityClearBtn").onclick=()=>{
 };
 let identityCurrent=null,identityTimer=null,identityLastKey="",identityLastAt=0;
 function showIdentityCard(seat,identity,autoClose){
-  /* User 2026-12-24: simultaneous / remaining reveal auto-closes
-     after 1 second; single-number reveal stays until the player
-     presses 關閉 themselves. Duplicate deliveries are dropped. */
-  const key=seat+"|"+identity,now=Date.now();
-  if(key===identityLastKey&&now-identityLastAt<15000)return;
-  identityLastKey=key;identityLastAt=now;
+  /* Simultaneous / remaining reveal auto-closes after 2 seconds;
+     single-number reveal stays until the player presses 關閉.
+     No count limit: revealing again always shows the card again
+     (duplicate deliveries of one send are deduped by sync id). */
   identityQueue.push({seat:seat,identity:identity,autoClose:!!autoClose});
   if(identityShowing)return;
   identityShowing=true;
@@ -4184,7 +4221,9 @@ function showIdentityCard(seat,identity,autoClose){
     $("identityPromptWho").textContent=cur.seat+"號，你的身份是";
     $("identityPromptCard").textContent=cur.identity;
     $("identityPrompt").classList.remove("hidden");
-    if(cur.autoClose)identityTimer=setTimeout(next,1000);
+    const sub=$("identityPromptSub");
+    if(sub)sub.textContent=cur.autoClose?"只有你看得到，2秒後自動關閉":"只有你看得到，看完按關閉";
+    if(cur.autoClose)identityTimer=setTimeout(next,2000);
   };
   $("identityPromptClose").onclick=next;
   next();
