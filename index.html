@@ -984,6 +984,21 @@ function normalizeState(st){
   return st;
 }
 function mediaKey(seat,name){return seat+":"+name;}
+/* muted-speaker mark on a tile: shown while that person's mic is OFF
+   (own tile and everyone else's alike), gone as soon as they open the
+   mic. The synced media state wins over the raw track flag: soft-mute
+   (raw.enabled) never fires a remote track-mute event, and an aux
+   mic-only device means the person is unmuted even though the camera
+   device's own mic is off (aggregateMedia already folds that in). */
+function tileMicOff(p,media){
+  if(media)return !!media.micOff;
+  if(p&&p.kind==="screen"){
+    let cam=null;
+    participants.forEach(x=>{if(x.kind==="camera"&&x.seat===p.seat&&x.name===p.name)cam=x;});
+    if(cam)return !!cam.audioMuted;
+  }
+  return !!(p&&p.audioMuted);
+}
 function deviceKey(seat,name){return seat+":"+name;}
 /* host-side registry of devices per seat+nickname (aux devices included) */
 function registerDevice(seat,name,id,aux,isMain){
@@ -2760,10 +2775,9 @@ function renderVideo(){
     el.querySelector(".hand-badge").classList.toggle("hidden",!hand);
     const label=(p.seat!==null&&p.seat!==undefined)?displayName(p.seat,p.name):p.name;
     const pill=el.querySelector(".name-pill");
-    /* no speaker-prohibited icon on other people's tiles (user request);
-       only my own tile keeps the muted mark */
-    const isMine=!!me&&p.seat===me.seat&&p.name===me.name;
-    const pillHtml=esc(label)+((isMine&&(p.audioMuted||(media&&media.micOff))&&!p.empty)?" 🔇":"");
+    /* muted-speaker mark: anyone (me or others) with mic off shows 🔇
+       next to the name; opening the mic removes it (user request) */
+    const pillHtml=esc(label)+((tileMicOff(p,media)&&!p.empty)?" 🔇":"");
     const pb=el.querySelector(".police-badge");
     const pv=(!p.empty&&p.seat>=1&&state&&state.police)?state.police[p.name]:"";
     const ptxt=pv==="up"?"上警":pv==="down"?"退水":pv==="badge"?"警徽":"";
@@ -4382,7 +4396,7 @@ function recDrawTile(c,x,y,w,h,t){
   // name pill
   if(!t.empty&&!dead){
     const label=displayName(t.seat,t.name)+
-      ((me&&t.seat===me.seat&&t.name===me.name&&(t.audioMuted||(media&&media.micOff)))?" 🔇":"");
+      (tileMicOff(t,media)?" 🔇":"");
     c.font="700 "+Math.max(13,Math.round(h*0.085))+"px sans-serif";
     const tw=c.measureText(label).width+18;
     c.fillStyle="rgba(0,0,0,.62)";
