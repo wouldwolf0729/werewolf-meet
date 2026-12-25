@@ -740,7 +740,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <h3>🎛 房間控制</h3>
         <div id="identityWrap" class="hidden" style="border:2px solid var(--accent);border-radius:14px;padding:12px;margin:10px 0;background:rgba(255,193,7,.08)">
           <label style="font-size:19px;font-weight:900">🃏 身份區（只有主持位看得到）</label>
-          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。抽籤後玩家和觀戰點玩家「⋯」→「標記身份」，可以選這個板子的身份標在號碼牌右邊（每個人自己的筆記，只自己看得到）。</div>
+          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。抽籤後玩家和觀戰點玩家「⋯」→「標記身份」，可以選這個板子的身份標在號碼牌右邊（每個人自己的筆記，只自己看得到）。下一場再按抽籤填入，舊的身份標記會自動移除，標記選單換成新板子的身份。</div>
           <label for="identityBoardSel">選板子（10人）</label>
           <select id="identityBoardSel">
             <option value="">自行輸入（不選板子）</option>
@@ -2709,10 +2709,22 @@ function loadMyMarks(){
     try{const r=JSON.parse(localStorage.getItem(myMarksKey())||"null");
       if(r&&typeof r==="object"){myMarks=r.marks||{};myMarksDrawId=r.drawId||null;}}catch(e){}
   }
+  syncMyMarksWithBoard();
+}
+/* Every 抽籤填入 gets a fresh drawId. As soon as this device sees a
+   drawId different from the one its marks belong to — including marks
+   made before the first draw (stored drawId still null) — the old
+   private tags are removed and the ⋯ menu from then on lists only
+   the new board. Same drawId (refresh / re-sync mid-game) keeps them. */
+function syncMyMarksWithBoard(){
+  if(!me||myMarksRoom!==me.code)return false;
   const drawId=(state&&state.identityBoardInfo&&state.identityBoardInfo.drawId)||null;
-  if(drawId&&myMarksDrawId&&drawId!==myMarksDrawId){
-    myMarks={};myMarksDrawId=drawId;saveMyMarks(); // host re-drew: new game
-  }else if(drawId&&!myMarksDrawId){myMarksDrawId=drawId;}
+  if(!drawId||drawId===myMarksDrawId)return false;
+  const hadMarks=Object.keys(myMarks||{}).length>0;
+  myMarks={};myMarksDrawId=drawId;saveMyMarks();
+  closeTileMenu(); // an open menu would still list the old board
+  if(hadMarks)toast("主持已抽新板子，舊的身份標記已清除");
+  return true;
 }
 function saveMyMarks(){
   if(!me)return;
@@ -2734,6 +2746,7 @@ function setMyMark(seat,name,role){
 /* role choices for the mark menu: the drawn board's identities
    (duplicates folded with a count), else every board's roles */
 function markRoleChoices(){
+  loadMyMarks(); // a newer draw clears old marks before listing roles
   const bi=state&&state.identityBoardInfo;
   let roles=null,boardName="";
   if(bi&&Array.isArray(bi.roles)&&bi.roles.length){roles=bi.roles;boardName=bi.name||"";}
@@ -6390,6 +6403,7 @@ function setTextCached(id,text,isHtml){
 }
 function renderAll(){
   if(!me||!state)return;
+  loadMyMarks(); // new draw -> old private identity tags disappear now
   enforceDeadMute();
   enforceAuxExclusive();
   setTextCached("roomMeta",state.mode+" 人版（1–"+state.mode+" 號）・你是 "+displayName(me.seat,me.name)+
