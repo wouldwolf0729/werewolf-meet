@@ -628,6 +628,17 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
   <div class="card" style="width:100%;max-width:880px;margin:0 auto 16px;padding:14px 20px 18px">
     <label for="myName" style="margin-top:0;font-size:15px;font-weight:700;color:var(--text)">你的暱稱</label>
     <input id="myName" maxlength="16" placeholder="例如：阿聰" autocomplete="off" style="font-size:18px;font-weight:700;text-align:center">
+    <div style="display:flex;align-items:center;gap:14px;margin-top:14px">
+      <span id="homeAvatarPreview" title="我的頭像預覽" style="flex:0 0 auto;width:72px;height:72px;border-radius:50%;background:radial-gradient(circle at 50% 38%,#4f8ff7 0%,#2563eb 62%,#1d4ed8 100%);color:#fff;font-weight:900;font-size:17px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;border:3px solid rgba(255,255,255,.75);box-shadow:0 4px 16px rgba(0,0,0,.35)">暱稱</span>
+      <div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+          <button type="button" class="small" id="homeAvatarBtn">🖼️ 設定頭像</button>
+          <button type="button" class="small ghost hidden" id="homeAvatarRemove">移除頭像</button>
+          <input type="file" id="avatarFile" accept="image/*" hidden>
+        </div>
+        <div class="hint" style="margin-top:6px">在這頁先設好頭像：關閉鏡頭時格子中間圓圈顯示你的頭像；沒設定就顯示暱稱文字圓圈（橫字）。頭像會記住，下次不用重設。</div>
+      </div>
+    </div>
   </div>
   <div id="resumeHostWrap" class="hidden" style="max-width:920px;margin:0 auto 16px">
     <button class="primary big-btn" id="resumeHostBtn" type="button" style="width:100%"></button>
@@ -658,15 +669,10 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <div class="err" id="joinErr"></div>
     </div>
   </div>
-  <div class="card" id="homeAvatarCard" style="width:100%;max-width:880px;margin:18px auto 0;padding:14px 20px 18px">
-    <label style="margin-top:0;font-size:15px;font-weight:700;color:var(--text)">🧑 設定頭像（關鏡頭時顯示）</label>
-    <div class="vol-row" style="flex-wrap:wrap"><span id="avatarPreview" title="我的頭像預覽" style="flex:0 0 auto;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 50% 38%,#4f8ff7 0%,#2563eb 62%,#1d4ed8 100%);color:#fff;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;border:2px solid rgba(255,255,255,.75)">暱稱</span><button type="button" id="avatarUploadBtn" style="padding:12px 16px">🖼️ 上傳我的頭像</button><button type="button" id="avatarRemoveBtn" style="padding:12px 16px">移除頭像</button><input type="file" id="avatarFile" accept="image/*" hidden></div>
-    <div class="hint">在這裡先設定好再進房。關鏡頭時格子中間圓圈顯示你的頭像，其他人也看得到，錄影也一樣。沒設定頭像就顯示暱稱文字圓圈（橫字）。頭像會記住，下次進房自動用；按「移除頭像」回到文字圓圈。</div>
-  </div>
   <div class="home-note">
     <b>怎麼玩：</b>主持人建立房間後，把邀請連結或房間碼傳給朋友；每個人選自己的號碼加入，畫面上會顯示「號碼｜暱稱」。<br>
     <b>主持人注意：</b>你的頁面要保持開啟，發言計時和座位才會同步給大家；切換 App 回來會自動重新連線。<br>
-    <b>進房後：</b>麥克風預設是關閉的，輪到你發言再自己打開；鏡頭預設開啟。<br>
+    <b>進房後：</b>麥克風和鏡頭預設都是關閉的，輪到你發言再自己打開麥克風；要露臉再按下面「鏡頭」開啟。<br>
     <b>觀戰：</b>填房間碼後按「👀 觀戰加入」，不占座位、不開鏡頭，可以看、聊天，按麥克風可以發言（預設關麥）。
   </div>
 </div>
@@ -1071,10 +1077,18 @@ function publishMyAvatar(){
   else{sendSync({type:"avatar",name:me.name,seat:me.seat,avatar:myAvatar||""});
     renderAll();}}
 function updateAvatarPreview(){
-  const pv=$("avatarPreview");if(!pv)return;
-  if(myAvatar){pv.innerHTML='<img alt="" src="'+myAvatar+
-    '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">';}
-  else pv.textContent=(me&&me.name)||$("myName").value.trim()||"暱稱";}
+  /* room control preview + home page （輸入房號頁） preview stay in sync */
+  const name=(me&&me.name)||$("myName").value.trim()||"暱稱";
+  for(const id of ["homeAvatarPreview"]){
+    const pv=$(id);if(!pv)continue;
+    if(myAvatar){pv.innerHTML='<img alt="" src="'+myAvatar+
+      '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">';}
+    else pv.textContent=name;
+  }
+  const rm=$("homeAvatarRemove");
+  if(rm)rm.classList.toggle("hidden",!myAvatar);
+  const hb=$("homeAvatarBtn");
+  if(hb)hb.textContent=myAvatar?"🖼️ 更換頭像":"🖼️ 設定頭像";}
 /* muted-speaker mark on a tile: shown while that person's mic is OFF
    (own tile and everyone else's alike), gone as soon as they open the
    mic. The synced media state wins over the raw track flag: soft-mute
@@ -1479,7 +1493,10 @@ function enterRoom(){
   updateAvatarPreview();
   auxExclusive={mic:false,cam:false};auxRestore={micOff:null,camOff:null};
   deadMuted=false;micBeforeDead=null;pendingMicOn=false;
-  if(isSpectator()){audioMuted=true;localCamOff=true;}
+  /* camera (and mic) start OFF on every room entry, seated or
+     spectator: the tile shows the avatar / nickname circle until
+     the player presses 鏡頭 themselves (user 2026-12-25) */
+  audioMuted=true;localCamOff=true;
   if(me.role==="host"&&state)registerDevice(me.seat,me.name,deviceId,null,true);
   saveLastRoom();
   /* Session marker: refresh in this tab auto-returns to this room. */
@@ -1798,7 +1815,7 @@ let qualityMode="auto";
 try{const q=localStorage.getItem("werewolf-meet-quality-v2");
   if(["auto","720","480","360"].includes(q))qualityMode=q;}catch(e){}
 let videoQuality=qualityMode==="auto"?720:+qualityMode; // capture height
-let localCamOff=false; // soft mute: keep the track, just disable it (no re-ask)
+let localCamOff=true; // camera OFF by default on entry; soft mute: keep the track, just disable it (no re-ask)
 /* virtual background presets: default none (no extra phone load);
    the choice is remembered and re-applied when joining a room */
 let bgMode="none";
@@ -3237,7 +3254,7 @@ async function startJitsi(domain){
             const cur=conf.getLocalTracks?conf.getLocalTracks():[];
             if(!cur.includes(t)){const r=conf.addTrack(t);if(r&&r.catch)r.catch(()=>{});}
           }catch(e){}});
-        if(bgMode!=="none"&&!isSpectator()&&trackAlive(localTracks.video)){
+        if(bgMode!=="none"&&!isSpectator()&&!localCamOff&&trackAlive(localTracks.video)){
           if(bgRunning)applyBgToSender();else startVirtualBackground();
         }
         try{publishMediaState();}catch(e){}
@@ -3304,10 +3321,10 @@ function wireConference(conf,domain,gen,joinTimer){
     syncLocalTile();
     startTalkPolling();
     applyReceiverConstraints();
-    if(bgMode!=="none"&&trackAlive(localTracks.video)){
+    if(bgMode!=="none"&&!localCamOff&&trackAlive(localTracks.video)){
       if(bgRunning)applyBgToSender();
       else startVirtualBackground();
-    } /* camera still loading: mediaReady starts bg when ready */
+    } /* camera off by default: bg starts when 鏡頭 is pressed on */
     onConferenceJoined();
   });
   conf.on(E.CONFERENCE_FAILED,()=>{clearTimeout(joinTimer);videoFailed(domain,gen);});
@@ -3761,6 +3778,7 @@ function stopVirtualBackground(restore){
 }
 async function startVirtualBackground(){
   if(bgMode==="none"||bgRunning)return;
+  if(localCamOff){toast("背景已記住，按下面「鏡頭」開啟後自動套用");return;}
   if(isSpectator()||auxMode==="mic"||!trackAlive(localTracks.video)){
     toast("觀戰／副裝置（只用麥克風）沒有鏡頭，不能換背景");
     bgMode="none";
@@ -3967,11 +3985,13 @@ async function toggleCamera(){
       localCamOff=!localCamOff;
       setRawEnabled(t,!localCamOff);
       updateToolbar();
+      if(!localCamOff&&bgMode!=="none"&&!bgRunning)startVirtualBackground();
       toast(localCamOff?"鏡頭已關閉":"鏡頭已開啟");
     }else{
       localCamOff=false;updateToolbar();
       try{await withTimeout(recreateTrack("video"),12000);
         setRawEnabled(localTracks.video,true);
+        if(bgMode!=="none"&&!bgRunning)startVirtualBackground();
         toast("鏡頭已開啟");}
       catch(e){localCamOff=true;updateToolbar();toast(mediaErrText(e,"video"));}
     }
@@ -4153,7 +4173,8 @@ $("bgSel").onchange=async e=>{
     await startVirtualBackground();
   }
 };
-$("avatarUploadBtn").onclick=()=>$("avatarFile").click();
+/* avatar is set on the home page (nickname card), one picker only */
+$("homeAvatarBtn").onclick=()=>$("avatarFile").click();
 $("avatarFile").onchange=async e=>{
   const f=e.target.files&&e.target.files[0];e.target.value="";
   if(!f)return;
@@ -4178,7 +4199,7 @@ $("avatarFile").onchange=async e=>{
     toast("已設定頭像，關鏡頭時圓圈會顯示這張圖");
   }catch(_){toast("這張圖片讀不了，請換一張圖片");}
 };
-$("avatarRemoveBtn").onclick=()=>{
+$("homeAvatarRemove").onclick=()=>{
   myAvatar="";
   try{localStorage.removeItem("werewolf-meet-avatar");}catch(_){}
   updateAvatarPreview();publishMyAvatar();
@@ -5674,19 +5695,10 @@ function adoptRole(toSeat){
     deadMuted=false;micBeforeDead=null; // spectators may speak
     setRawEnabled(localTracks.audio,!audioMuted&&auxMode!=="cam");
   }else{
-    localCamOff=(auxMode==="mic");
-    setRawEnabled(localTracks.video,!localCamOff);
-    if(!localCamOff&&!trackAlive(localTracks.video)){
-      /* joined as spectator: no camera track yet, create it now */
-      recreateTrack("video").then(()=>{
-        setRawEnabled(localTracks.video,!localCamOff);
-        if(bgMode!=="none"&&!bgRunning)startVirtualBackground();
-        syncLocalTile();publishMediaState();updateToolbar();
-      }).catch(()=>{localCamOff=true;updateToolbar();
-        toast("鏡頭權限被擋住了，請在瀏覽器允許鏡頭後按鏡頭按鈕");});
-    }else if(bgMode!=="none"&&!bgRunning&&trackAlive(localTracks.video)){
-      startVirtualBackground();
-    }
+    /* sitting back into a seat also starts camera OFF (same as room
+       entry); press 鏡頭 to turn it on, bg starts then */
+    localCamOff=true;
+    setRawEnabled(localTracks.video,false);
   }
   try{if(jitsiConference)jitsiConference.setDisplayName(displayName(me.seat,me.name));}catch(e){}
   saveLastRoom();
@@ -5694,7 +5706,7 @@ function adoptRole(toSeat){
   updateControlUI();updateToolbar();syncLocalTile();publishMediaState();renderAll();
   toast(me.spectator
     ?"你已改觀戰：座位已釋放、不開鏡頭，可以聊天，按麥克風可以發言"
-    :"你已坐回"+(toSeat===0?"主持位":toSeat+" 號座位"));
+    :"你已坐回"+(toSeat===0?"主持位":toSeat+" 號座位")+"，鏡頭先關閉，要露臉按下面「鏡頭」");
 }
 function executeRoleChange(name,fromSeat,toSeat,opts){
   if(!isMainHost()||!state)return{ok:false,reason:"只有主持人能執行"};
