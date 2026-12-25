@@ -141,7 +141,9 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 .vtile .avatar .circle.camoff{background:radial-gradient(circle at 50% 38%,#4f8ff7 0%,#2563eb 62%,#1d4ed8 100%);
   color:#fff;border:3px solid rgba(255,255,255,.75);box-shadow:0 6px 22px rgba(0,0,0,.55);
   padding:8%;box-sizing:border-box;text-align:center;line-height:1.15;
-  font-size:30px;font-size:10cqw;overflow-wrap:anywhere;word-break:break-all}
+  font-size:30px;font-size:10cqw;white-space:nowrap;overflow:hidden}
+.vtile .avatar .circle.camoff.has-img{padding:0;background:#2563eb}
+.vtile .avatar .circle.camoff img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
 .vtile .avatar .circle.camoff.long{font-size:23px;font-size:7.6cqw}
 .vtile .avatar .circle.camoff.xlong{font-size:18px;font-size:6cqw}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
@@ -656,6 +658,11 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
       <div class="err" id="joinErr"></div>
     </div>
   </div>
+  <div class="card" id="homeAvatarCard" style="width:100%;max-width:880px;margin:18px auto 0;padding:14px 20px 18px">
+    <label style="margin-top:0;font-size:15px;font-weight:700;color:var(--text)">🧑 設定頭像（關鏡頭時顯示）</label>
+    <div class="vol-row" style="flex-wrap:wrap"><span id="avatarPreview" title="我的頭像預覽" style="flex:0 0 auto;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 50% 38%,#4f8ff7 0%,#2563eb 62%,#1d4ed8 100%);color:#fff;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;border:2px solid rgba(255,255,255,.75)">暱稱</span><button type="button" id="avatarUploadBtn" style="padding:12px 16px">🖼️ 上傳我的頭像</button><button type="button" id="avatarRemoveBtn" style="padding:12px 16px">移除頭像</button><input type="file" id="avatarFile" accept="image/*" hidden></div>
+    <div class="hint">在這裡先設定好再進房。關鏡頭時格子中間圓圈顯示你的頭像，其他人也看得到，錄影也一樣。沒設定頭像就顯示暱稱文字圓圈（橫字）。頭像會記住，下次進房自動用；按「移除頭像」回到文字圓圈。</div>
+  </div>
   <div class="home-note">
     <b>怎麼玩：</b>主持人建立房間後，把邀請連結或房間碼傳給朋友；每個人選自己的號碼加入，畫面上會顯示「號碼｜暱稱」。<br>
     <b>主持人注意：</b>你的頁面要保持開啟，發言計時和座位才會同步給大家；切換 App 回來會自動重新連線。<br>
@@ -965,7 +972,7 @@ function defaultState(mode,hostSeat,hostName){
   const seats={},hosts=[];
   if(hostSeat===0)hosts.push({name:hostName,online:true,hand:false,main:true});
   else seats[hostSeat]={name:hostName,alive:true,host:true,main:true,online:true};
-  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},police:{},identityBoardInfo:null,speaker:null,direction:"forward",night:false,
+  return {mode:mode,server:SERVERS[0],serverSince:Date.now(),seats:seats,hosts:hosts,spectators:[],media:{},devices:{},deviceMedia:{},police:{},avatars:{},identityBoardInfo:null,speaker:null,direction:"forward",night:false,
     epoch:1,mainHost:{name:hostName,seat:hostSeat},
     timer:{duration:120,remaining:120,running:false,endsAt:null,label:"一般發言",finished:false}};
 }
@@ -990,6 +997,9 @@ function normalizeState(st){
   if(typeof st.serverSince!=="number"||!st.serverSince)st.serverSince=Date.now();
   if(!st.media)st.media={};
   if(!st.police||typeof st.police!=="object")st.police={};
+  if(!st.avatars||typeof st.avatars!=="object")st.avatars={};
+  Object.keys(st.avatars).forEach(k=>{
+    if(!validAvatar(st.avatars[k]))delete st.avatars[k];});
   /* board composition for 標記身份 menu: role names only, the actual
      per-seat assignment never enters the broadcast state */
   if(st.identityBoardInfo){
@@ -1028,6 +1038,43 @@ function normalizeState(st){
   return st;
 }
 function mediaKey(seat,name){return seat+":"+name;}
+/* camera-off avatar: own picture shown in the centre circle when the
+   camera is off; no avatar set -> nickname text circle (horizontal).
+   Stored on this device, synced to the room keyed by nickname so
+   everyone (and the recording) sees the same circle. */
+function validAvatar(v){return typeof v==="string"&&v.length<40000&&
+  /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v);}
+let myAvatar="";
+try{const a=localStorage.getItem("werewolf-meet-avatar");
+  if(validAvatar(a))myAvatar=a;}catch(e){}
+function avatarFor(name){
+  if(me&&name===me.name&&myAvatar)return myAvatar;
+  const a=(state&&state.avatars)?state.avatars[name]:"";
+  return validAvatar(a)?a:"";}
+const avatarImgCache=new Map();
+function avatarImg(src){
+  let im=avatarImgCache.get(src);
+  if(!im){im=new Image();im.src=src;avatarImgCache.set(src,im);
+    if(avatarImgCache.size>24)avatarImgCache.delete(avatarImgCache.keys().next().value);}
+  return im;}
+function applyAvatarToState(name,v){
+  if(!state||!name)return false;
+  if(!state.avatars)state.avatars={};
+  const nv=validAvatar(v)?v:"";
+  if((state.avatars[name]||"")===nv)return false;
+  if(nv)state.avatars[name]=nv;else delete state.avatars[name];
+  return true;}
+function publishMyAvatar(){
+  if(!me)return;
+  applyAvatarToState(me.name,myAvatar);
+  if(me.role==="host")hostChanged();
+  else{sendSync({type:"avatar",name:me.name,seat:me.seat,avatar:myAvatar||""});
+    renderAll();}}
+function updateAvatarPreview(){
+  const pv=$("avatarPreview");if(!pv)return;
+  if(myAvatar){pv.innerHTML='<img alt="" src="'+myAvatar+
+    '" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block">';}
+  else pv.textContent=(me&&me.name)||$("myName").value.trim()||"暱稱";}
 /* muted-speaker mark on a tile: shown while that person's mic is OFF
    (own tile and everyone else's alike), gone as soon as they open the
    mic. The synced media state wins over the raw track flag: soft-mute
@@ -1382,7 +1429,7 @@ fillSeatOptions($("hostSeat"),12,false,true,0);fillSeatOptions($("joinSeat"),12,
   }
 })();
 
-$("myName").addEventListener("input",()=>{const v=$("myName").value.trim();if(v)localStorage.setItem("werewolf-meet-name",v);});
+$("myName").addEventListener("input",()=>{const v=$("myName").value.trim();if(v)localStorage.setItem("werewolf-meet-name",v);updateAvatarPreview();});
 $("createBtn").onclick=()=>{
   const name=$("myName").value.trim(),seat=+$("hostSeat").value;
   if(!name){$("createErr").textContent="請先在最上面填你的暱稱";$("myName").focus();window.scrollTo(0,0);return;}
@@ -1428,6 +1475,8 @@ function enterRoom(){
      drop every aux/dead restriction from the previous room so this
      device starts as a normal main device again */
   auxMode=null;auxPromptOpen=false;prePromptMedia=null;
+  if(state&&me)applyAvatarToState(me.name,myAvatar);
+  updateAvatarPreview();
   auxExclusive={mic:false,cam:false};auxRestore={micOff:null,camOff:null};
   deadMuted=false;micBeforeDead=null;pendingMicOn=false;
   if(isSpectator()){audioMuted=true;localCamOff=true;}
@@ -1529,7 +1578,7 @@ function chooseAux(mode){
     audioMuted=prePromptMedia?prePromptMedia.micOff:true;
     setRawEnabled(localTracks.video,!localCamOff);
     setRawEnabled(localTracks.audio,!audioMuted);
-    sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:"replace"});
+    sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:"replace",avatar:myAvatar||""});
     toast("已取代原裝置，這台是主裝置");
   }
   prePromptMedia=null;
@@ -2971,11 +3020,16 @@ function renderVideo(){
     if(avatar.style.display!==avD)avatar.style.display=avD;
     const avC=avatar.querySelector(".circle");
     const avTxt=p.empty?"空位":String(p.name||"");
-    if(avC.textContent!==avTxt)avC.textContent=avTxt;
+    const avSrc=p.empty?"":avatarFor(p.name);
+    const avKey=avSrc?("img:"+avSrc.length+":"+avSrc.slice(-24)):("txt:"+avTxt);
+    if(avC._k!==avKey){avC._k=avKey;
+      if(avSrc)avC.innerHTML='<img alt="" src="'+avSrc+'">';
+      else avC.textContent=avTxt;}
     avC.classList.toggle("camoff",!p.empty);
+    avC.classList.toggle("has-img",!!avSrc);
     const avLen=[...avTxt].length;
-    avC.classList.toggle("long",!p.empty&&avLen>3&&avLen<=5);
-    avC.classList.toggle("xlong",!p.empty&&avLen>5);
+    avC.classList.toggle("long",!p.empty&&!avSrc&&avLen>3&&avLen<=5);
+    avC.classList.toggle("xlong",!p.empty&&!avSrc&&avLen>5);
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
     if(dead){const dn=overlay.querySelector(".dead-name");
@@ -4099,6 +4153,38 @@ $("bgSel").onchange=async e=>{
     await startVirtualBackground();
   }
 };
+$("avatarUploadBtn").onclick=()=>$("avatarFile").click();
+$("avatarFile").onchange=async e=>{
+  const f=e.target.files&&e.target.files[0];e.target.value="";
+  if(!f)return;
+  try{
+    const url=URL.createObjectURL(f);
+    const img=new Image();
+    await new Promise((res,rej)=>{img.onload=res;img.onerror=rej;img.src=url;});
+    URL.revokeObjectURL(url);
+    /* centre-crop square thumbnail: small enough to sync to the room */
+    const side=Math.min(img.naturalWidth,img.naturalHeight);
+    const mk=(px,q)=>{const c=document.createElement("canvas");
+      c.width=px;c.height=px;
+      c.getContext("2d").drawImage(img,(img.naturalWidth-side)/2,
+        (img.naturalHeight-side)/2,side,side,0,0,px,px);
+      return c.toDataURL("image/jpeg",q);};
+    let data=mk(160,0.82);
+    if(data.length>=38000)data=mk(128,0.68);
+    if(data.length>=38000)data=mk(96,0.6);
+    myAvatar=data;
+    try{localStorage.setItem("werewolf-meet-avatar",data);}catch(_){}
+    updateAvatarPreview();publishMyAvatar();
+    toast("已設定頭像，關鏡頭時圓圈會顯示這張圖");
+  }catch(_){toast("這張圖片讀不了，請換一張圖片");}
+};
+$("avatarRemoveBtn").onclick=()=>{
+  myAvatar="";
+  try{localStorage.removeItem("werewolf-meet-avatar");}catch(_){}
+  updateAvatarPreview();publishMyAvatar();
+  toast("已移除頭像，關鏡頭顯示暱稱文字圓圈");
+};
+updateAvatarPreview();
 $("bgUploadBtn").onclick=()=>$("bgFile").click();
 $("bgFile").onchange=async e=>{
   const f=e.target.files&&e.target.files[0];e.target.value="";
@@ -4692,17 +4778,28 @@ function recDrawTile(c,x,y,w,h,t){
   }else if(!dead){
     /* camera off: centre circle with the player's nickname, same as screen */
     const cr=Math.min(w,h)*0.34,cx=x+w/2,cy=y+h/2;
-    const grad=c.createRadialGradient(cx,cy-cr*0.35,cr*0.1,cx,cy,cr);
-    grad.addColorStop(0,"#4f8ff7");grad.addColorStop(0.62,"#2563eb");grad.addColorStop(1,"#1d4ed8");
-    c.beginPath();c.arc(cx,cy,cr,0,Math.PI*2);
-    c.fillStyle=grad;c.fill();
-    c.strokeStyle="rgba(255,255,255,.75)";c.lineWidth=Math.max(2,h*0.012);c.stroke();
-    c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
-    let nfs=Math.round(cr*0.52);
-    c.font="900 "+nfs+"px sans-serif";
-    while(nfs>11&&c.measureText(t.name).width>cr*1.62){
-      nfs-=2;c.font="900 "+nfs+"px sans-serif";}
-    c.fillText(t.name,cx,cy+1);
+    const avSrc=avatarFor(t.name),avIm=avSrc?avatarImg(avSrc):null;
+    if(avIm&&avIm.complete&&avIm.naturalWidth>0){
+      c.save();c.beginPath();c.arc(cx,cy,cr,0,Math.PI*2);c.clip();
+      const sc=Math.max((cr*2)/avIm.naturalWidth,(cr*2)/avIm.naturalHeight);
+      c.drawImage(avIm,cx-avIm.naturalWidth*sc/2,cy-avIm.naturalHeight*sc/2,
+        avIm.naturalWidth*sc,avIm.naturalHeight*sc);
+      c.restore();
+      c.beginPath();c.arc(cx,cy,cr,0,Math.PI*2);
+      c.strokeStyle="rgba(255,255,255,.75)";c.lineWidth=Math.max(2,h*0.012);c.stroke();
+    }else{
+      const grad=c.createRadialGradient(cx,cy-cr*0.35,cr*0.1,cx,cy,cr);
+      grad.addColorStop(0,"#4f8ff7");grad.addColorStop(0.62,"#2563eb");grad.addColorStop(1,"#1d4ed8");
+      c.beginPath();c.arc(cx,cy,cr,0,Math.PI*2);
+      c.fillStyle=grad;c.fill();
+      c.strokeStyle="rgba(255,255,255,.75)";c.lineWidth=Math.max(2,h*0.012);c.stroke();
+      c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
+      let nfs=Math.round(cr*0.52);
+      c.font="900 "+nfs+"px sans-serif";
+      while(nfs>11&&c.measureText(t.name).width>cr*1.62){
+        nfs-=2;c.font="900 "+nfs+"px sans-serif";}
+      c.fillText(t.name,cx,cy+1);
+    }
   }
   if(dead){
     c.fillStyle="rgba(8,10,14,.88)";c.fillRect(x,y,w,h);
@@ -5361,7 +5458,7 @@ function handleSync(data,via,conn){
 }
 function sendHello(){
   if(!me||me.role!=="guest")return;
-  sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:auxMode||undefined,spectator:isSpectator()||undefined});
+  sendSync({type:"hello",name:me.name,seat:me.seat,deviceId:deviceId,aux:auxMode||undefined,spectator:isSpectator()||undefined,avatar:myAvatar||""});
 }
 function startHelloRetry(){
   clearInterval(helloTimer);
@@ -6077,6 +6174,7 @@ function hostOnData(conn,data,via){
   }
   if(data.type==="hello"){
     const seat=+data.seat,name=String(data.name||"").slice(0,16);
+    if(name&&typeof data.avatar==="string")applyAvatarToState(name,data.avatar);
     /* stale hello after 改觀戰／坐回座位: point the device at its
        current role instead of re-registering the old one */
     const helloDev=String(data.deviceId||"");
@@ -6207,6 +6305,12 @@ function hostOnData(conn,data,via){
       aggregateMedia(seat,name);
       hostChanged();
     }
+  }else if(data.type==="avatar"){
+    const name=String(data.name||"").slice(0,16);
+    const known=name&&(personSeatByName(name)!==null||
+      (state.spectators||[]).some(x=>x.name===name));
+    if(known&&typeof data.avatar==="string"){
+      applyAvatarToState(name,data.avatar);hostChanged();}
   }else if(data.type==="policeBadge"){
     const seat=+data.seat,name=String(data.name||"");
     const v=["up","down","badge"].includes(data.value)?data.value:"";
