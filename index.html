@@ -133,7 +133,7 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
    number badge, stored on THIS device only, never broadcast/recorded */
 .vtile .num-side .ns-mark{font-size:18px;font-size:clamp(14px,6.4cqw,23px);font-weight:900;
   padding:7px 12px;padding:2cqw 3.8cqw;border-radius:999px;color:#fff;white-space:nowrap;
-  background:rgba(124,58,237,.94);border:2px solid rgba(255,255,255,.9);
+  background:rgba(124,58,237,.94);border:2px solid rgba(255,255,255,.9);text-shadow:0 1px 3px rgba(0,0,0,.55);
   box-shadow:0 2px 8px rgba(0,0,0,.65)}
 .vtile.empty-tile{background:#141b29;border-color:transparent}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
@@ -400,7 +400,7 @@ body.flash #bigTime,body.flash #mobileTime{animation:flash .5s steps(2) infinite
 #identityPrompt .box{background:linear-gradient(160deg,#24365c,#141d30);border:2px solid var(--accent);
   border-radius:20px;padding:28px 24px;max-width:380px;width:100%;text-align:center;box-shadow:0 16px 48px #000c}
 #identityPrompt .q{font-size:17px;color:var(--muted);font-weight:700}
-#identityPrompt .card-name{font-size:44px;font-weight:900;margin:14px 0 6px;overflow-wrap:anywhere;line-height:1.25}
+#identityPrompt .card-name{display:inline-block;font-size:44px;font-weight:900;margin:14px 0 6px;overflow-wrap:anywhere;line-height:1.25;color:#fff;text-shadow:0 2px 5px rgba(0,0,0,.55);padding:10px 28px;border-radius:999px;border:2px solid rgba(255,255,255,.9);box-shadow:0 4px 16px rgba(0,0,0,.5)}
 #identityPrompt .sub{color:var(--muted);font-size:14px;margin-bottom:18px}
 #identityPrompt button{width:100%;padding:14px;font-size:17px;font-weight:900}
 /* phone-portrait bottom: 4 big buttons + pull-up menu (hidden elsewhere) */
@@ -2702,6 +2702,9 @@ function stopTalkPolling(){
    follow the person across seat swaps): never sent to the room,
    never in the recording, other people cannot see them. A re-draw
    (new drawId) clears my marks for the new game. */
+/* 全角色顏色底色標籤（照使用者手冊截圖：狼人46／好人50／其他14） */
+const ROLE_TAG_COLORS={"狼人":"#e53935","狼王":"#d32f2f","黑狼王":"#c62828","灰狼王":"#78909c","覺醒狼王":"#c2185b","狼兄":"#b71c1c","狼弟":"#b71c1c","尋香魅影":"#ab47bc","血月使者":"#d32f2f","假面":"#c2185b","夢魘":"#7f1d1d","石像鬼":"#5d4037","機械狼":"#b76e79","惡靈騎士":"#e53935","蝕日侍女":"#4a2c5a","寂夜導師":"#7f1d1d","蝕時狼妃":"#ef5350","賭鬼":"#c62828","雪狼":"#e53935","狼鴉之爪":"#e53935","狼美人":"#c2185b","帝尊魔皇":"#e64a19","大灰狼":"#78909c","覺醒狼美人":"#ec407a","小機械狼":"#c48b9a","大機械狼":"#b76e79","詭術師":"#e53935","怨偶者":"#8e1414","典獄長":"#8e1414","提線木偶":"#8e1414","閻羅王":"#8e1414","覺醒血月使者":"#e53935","白蛇":"linear-gradient(90deg,#e57373,#ffcdd2)","隱狼":"#7f1d1d","覺醒石像鬼":"#e53935","盜寶大師":"#b71c1c","潛行狼":"#b71c1c","種狼":"#e53935","傀儡":"#e53935","猩紅狼王":"#d32f2f","百變狼王":"#d32f2f","假面狼王":"#c2185b","青蛇":"#1b5e20","轉化者":"#e53935","輪轉狼王":"#d32f2f","白狼王":"#e53935","預言家":"#7e57c2","燈影預言家":"#7e57c2","覺醒預言家":"#90caf9","通靈師":"#7e57c2","毒師":"#ad1457","女巫":"#ef6c00","獵人":"#43a047","白癡":"#ff8a65","守衛":"#ffa726","騎士":"#1e3a5f","攝夢人":"#1565c0","獵魔人":"#2e7d32","黑市商人":"#d81b60","魔術師":"#1e88e5","舞者":"#f48fb1","烏鴉":"#2d1b3d","守墓人":"#37474f","愛神":"#f48fb1","流光伯爵":"#f9a825","白晝學者":"#29b6f6","定序王子":"#fdd835","占卜師":"#1e88e5","覺醒獵人":"#2e7d32","九天聖人":"#4fc3f7","煉金魔女":"#ffab91","道士":"#1976d2","薩滿":"#e64a19","覺醒攝夢人":"#1565c0","月老":"#f48fb1","孟婆":"#6a1b4d","覺醒愚者":"#ff7043","超級黑市商人":"#d81b60","熊":"#6d4c41","河豚":"#90caf9","白貓":"#ffab91","蒙面人":"#78907a","法海":"#1976d2","許仙":"#00acc1","子狐":"#ab47bc","覺醒女巫":"#ef6c00","覺醒守衛":"#ffa726","覺醒騎士":"#1e3a5f","蜂之狂獵":"#607d8b","平民":"#9ccc65","幸運兒":"#8e24aa","查驗幸運兒":"#7e57c2","毒藥幸運兒":"#558b2f","獵槍幸運兒":"#66bb6a","情侶":"#f48fb1","金寶寶":"#f9a825","混血兒":"linear-gradient(90deg,#fb8c00,#e53935)","覺醒混血兒":"linear-gradient(90deg,#fdd835,#e53935)","盜賊":"#00acc1","丘比特":"#1e88e5","鬼魂新娘":"#7e57c2","殭屍":"#1b5e20","複製人":"#00acc1","白蛇預言家":"#7e57c2","許仙尋香魅影":"#00acc1","咒狐":"#ab47bc","警長":"#f9a825","感染者":"#1b5e20","新郎":"#7e57c2","證婚人":"#7e57c2"};
+function roleTagBg(role){return ROLE_TAG_COLORS[String(role||"").trim()]||"rgba(124,58,237,.94)";}
 let myMarks={},myMarksRoom=null,myMarksDrawId=null;
 function myMarksKey(){return "werewolf-meet-my-marks-"+(me?me.code:"");}
 function loadMyMarks(){
@@ -2798,6 +2801,8 @@ function openTileMenu(el,showMark){
     rc.choices.forEach(ch=>{
       const b=document.createElement("button");b.type="button";
       b.className="tile-menu-item"+(curMark===ch.role?" on":"");
+      b.style.background=roleTagBg(ch.role);b.style.color="#fff";
+      b.style.textShadow="0 1px 3px rgba(0,0,0,.55)";b.style.borderRadius="999px";
       b.textContent=(curMark===ch.role?"✓ ":"")+ch.role+
         (ch.count>1?" ×"+ch.count:"");
       b.onclick=e=>{e.stopPropagation();closeTileMenu();
@@ -2937,7 +2942,7 @@ function renderVideo(){
     const ns=el.querySelector(".num-side");
     if(ns){/* my private identity mark, right of the number badge */
       const mk=(!p.empty&&p.seat>=1)?myMarkFor(p.name):"";
-      const nsHtml=mk?'<span class="ns-mark" title="我標記的身份（只自己看得到）">'+
+      const nsHtml=mk?'<span class="ns-mark" style="background:'+roleTagBg(mk)+'" title="我標記的身份（只自己看得到）">'+
         esc(mk)+"</span>":"";
       if(ns._html!==nsHtml){ns._html=nsHtml;ns.innerHTML=nsHtml;}
       ns.classList.toggle("hidden",!mk);}
@@ -4302,7 +4307,10 @@ function renderIdentityPanel(){
       inp.placeholder=n+"號身份，例如：狼人";inp.maxLength=20;
       inp.value=identityCards[n]||"";inp.dataset.seat=n;
       inp.setAttribute("aria-label",n+"號身份");
-      inp.oninput=()=>{identityCards[n]=inp.value;saveIdentityStore();};
+      inp.style.background=roleTagBg(inp.value);inp.style.color="#fff";
+      inp.style.fontWeight="900";inp.style.textShadow="0 1px 3px rgba(0,0,0,.55)";
+      inp.oninput=()=>{identityCards[n]=inp.value;saveIdentityStore();
+        inp.style.background=roleTagBg(inp.value);};
       const btn=document.createElement("button");btn.type="button";
       btn.textContent=n;btn.title="私訊"+n+"號領身份";
       btn.setAttribute("aria-label","私訊"+n+"號領身份");
@@ -4316,6 +4324,10 @@ function renderIdentityPanel(){
   }
   let sentCount=0,occCount=0;
   for(let n=1;n<=state.mode;n++){
+    const inp2=rows.querySelector('input[data-seat="'+n+'"]');
+    if(inp2&&document.activeElement!==inp2&&(inp2.value||"")!==(identityCards[n]||""))
+      inp2.value=identityCards[n]||"";
+    if(inp2)inp2.style.background=roleTagBg(inp2.value);
     const st=rows.querySelector('[data-identity-status="'+n+'"]');
     const occ=merged[n];if(occ)occCount++;
     if(identitySent[n])sentCount++;
@@ -4432,6 +4444,7 @@ function showIdentityCard(seat,identity,autoClose){
     identityCurrent=cur;
     $("identityPromptWho").textContent=cur.seat+"號，你的身份是";
     $("identityPromptCard").textContent=cur.identity;
+    $("identityPromptCard").style.background=roleTagBg(cur.identity);
     $("identityPrompt").classList.remove("hidden");
     const sub=$("identityPromptSub");
     if(sub)sub.textContent=cur.autoClose?"只有你看得到，2.5秒後自動關閉":"只有你看得到，看完按關閉";
