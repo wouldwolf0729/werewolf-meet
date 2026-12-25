@@ -1439,6 +1439,7 @@ function enterRoom(){
   $("roomCodeText").textContent=me.code;
   updateControlUI();
   renderAll();startJitsi(state.server);
+  if(typeof acquireWakeLock==="function")acquireWakeLock();
   setSync(isMainHost()?"ok":"wait",isMainHost()?"主持人":"連線主持人中");
 }
 function updateControlUI(){
@@ -1469,6 +1470,7 @@ function setSync(kind,text){
 }
 function leaveRoom(forget){
   if(typeof recState!=="undefined"&&recState)stopRecording();
+  if(typeof releaseWakeLock==="function")releaseWakeLock();
   unlockScreenOrient(); // leaving: release landscape/portrait lock
   try{sessionStorage.removeItem("werewolf-meet-in-room");}catch(e){}
   if(forget){try{localStorage.removeItem("werewolf-meet-last-room");}catch(e){}}
@@ -3750,14 +3752,31 @@ async function startVirtualBackground(){
       [600,1600,3200].forEach(ms=>setTimeout(()=>{
         if(bgRunning&&gen===bgGen)applyBgToSender();},ms));
     }
-    let last=0;
-    const loop=async ts=>{
+    /* wm-bg-keepalive-v1: keep compositing while backgrounded.
+       requestAnimationFrame stops in the background, so the old
+       rAF-only loop froze the sent picture for everyone else the
+       moment the user swiped to another app (2026-12-25). Hidden:
+       drive the loop with a timer instead (browsers throttle it,
+       so motion may drop to ~1fps, but it keeps moving and the
+       virtual background stays on -- never swap to the raw camera,
+       that would expose the real room). If the phone OS suspends
+       the camera itself, no page code can invent frames; recovery
+       on return rebuilds a system-muted track (see
+       recoverOnForeground). */
+    let last=0,busySince=0;
+    const loop=async()=>{
       if(!bgRunning||gen!==bgGen)return;
-      requestAnimationFrame(loop);
-      if(ts-last<33||bgFrameBusy)return; /* about 30fps, skip if busy */
-      if(document.visibilityState!=="visible")return;
+      const hidden=document.visibilityState!=="visible";
+      if(hidden)setTimeout(loop,200);
+      else requestAnimationFrame(loop);
+      const now=performance.now();
+      if(now-last<(hidden?200:33))return; /* ~30fps visible, timer-paced hidden */
+      if(bgFrameBusy){
+        if(now-busySince>4000)bgFrameBusy=false; /* send hung while hidden: unstick */
+        else return;
+      }
       if(!bgSourceVideo||bgSourceVideo.readyState<2)return;
-      last=ts;bgFrameBusy=true;
+      last=now;bgFrameBusy=true;busySince=now;
       try{await bgSeg.send({image:bgSourceVideo});}catch(e){}
       bgFrameBusy=false;
     };
@@ -6269,6 +6288,23 @@ function replayAllMedia(){
   });
 }
 let recovering=false,hiddenAt=0,lastRecoverAt=0;
+/* screen wake lock while in a room: the phone screen sleeping
+   mid-game also suspends camera/page. Released by the browser
+   whenever the page hides, so re-acquire on every return. */
+let wakeLockSentinel=null;
+async function acquireWakeLock(){
+  try{
+    if(!me||document.visibilityState!=="visible")return;
+    if(!navigator.wakeLock||!navigator.wakeLock.request)return;
+    if(wakeLockSentinel)return;
+    wakeLockSentinel=await navigator.wakeLock.request("screen");
+    wakeLockSentinel.addEventListener("release",()=>{wakeLockSentinel=null;});
+  }catch(e){wakeLockSentinel=null;}
+}
+function releaseWakeLock(){
+  try{if(wakeLockSentinel)wakeLockSentinel.release();}catch(e){}
+  wakeLockSentinel=null;
+}
 async function recoverOnForeground(forceReconnect){
   if(!me||recovering)return;
   /* visibilitychange + pageshow + focus all fire for one return;
@@ -6276,6 +6312,40 @@ async function recoverOnForeground(forceReconnect){
      everything repeatedly = visible flicker. Coalesce to one. */
   if(!forceReconnect&&Date.now()-lastRecoverAt<4000)return;
   recovering=true;lastRecoverAt=Date.now();
+  acquireWakeLock();
+  /* system-muted local track unstick: some phones suspend the
+     camera/mic while another app is in front and hand back a
+     live-but-muted track on return -- the tile then sits frozen
+     even though nothing "ended". If it is still system-muted
+     ~1.2s after return, rebuild that track once. (Our own
+     on/off is raw.enabled, not raw.muted, so a user-muted mic
+     or camera-off is never rebuilt or re-asked.) */
+  setTimeout(async()=>{
+    if(!me||document.visibilityState!=="visible"||!window.JitsiMeetJS)return;
+    if(typeof bgRunning!=="undefined"&&bgRunning){
+      if(typeof bgSourceVideo!=="undefined"&&bgSourceVideo){
+        try{const pr=bgSourceVideo.play&&bgSourceVideo.play();
+          if(pr&&pr.catch)pr.catch(()=>{});}catch(e){}
+      }
+      if(typeof applyBgToSender==="function")applyBgToSender();
+    }
+    const vraw=localTracks.video&&localTracks.video.getTrack
+      ?localTracks.video.getTrack():null;
+    if(!localCamOff&&!isSpectator()&&auxMode!=="mic"&&
+       vraw&&vraw.muted&&vraw.readyState==="live"&&!camBusy){
+      camBusy=true;
+      try{await recreateTrack("video");syncLocalTile();replayAllMedia();}
+      catch(e){}finally{camBusy=false;}
+    }
+    const araw=localTracks.audio&&localTracks.audio.getTrack
+      ?localTracks.audio.getTrack():null;
+    if(!audioMuted&&auxMode!=="cam"&&
+       araw&&araw.muted&&araw.readyState==="live"&&!micBusy){
+      micBusy=true;
+      try{await recreateTrack("audio");}
+      catch(e){}finally{micBusy=false;}
+    }
+  },1200);
   /* short grace (0.7s): during it we only play(), never detach, so
      returning cannot flash the grid; seed each tile's frame
      baseline now so a tile still frozen/black at ~0.9s after
@@ -6361,6 +6431,10 @@ document.addEventListener("visibilitychange",()=>{
   recoverOnForeground(hiddenMs>20000);
 });
 window.addEventListener("pageshow",e=>{if(me)recoverOnForeground(!!(e&&e.persisted));});
+/* page lifecycle freeze/resume (Android Chrome discards/freezes
+   backgrounded pages): resume is a return like pageshow */
+document.addEventListener("freeze",()=>{if(me){hiddenAt=Date.now();saveLastRoom();}});
+document.addEventListener("resume",()=>{if(me)recoverOnForeground(true);});
 window.addEventListener("focus",()=>{if(me&&document.visibilityState==="visible"&&Date.now()-lastRecoverAt>3000)recoverOnForeground(false);});
 window.addEventListener("popstate",()=>{
   if(!me)return;
