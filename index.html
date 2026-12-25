@@ -137,6 +137,13 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
   box-shadow:0 2px 8px rgba(0,0,0,.65)}
 .vtile.empty-tile{background:#141b29;border-color:transparent}
 .vtile.empty-tile .avatar .circle{background:transparent;color:#5b6b87;font-size:20px;letter-spacing:4px;text-indent:4px}
+/* camera off (occupied seat): centre circle with the player's nickname */
+.vtile .avatar .circle.camoff{background:radial-gradient(circle at 50% 38%,#4f8ff7 0%,#2563eb 62%,#1d4ed8 100%);
+  color:#fff;border:3px solid rgba(255,255,255,.75);box-shadow:0 6px 22px rgba(0,0,0,.55);
+  padding:8%;box-sizing:border-box;text-align:center;line-height:1.15;
+  font-size:30px;font-size:10cqw;overflow-wrap:anywhere;word-break:break-all}
+.vtile .avatar .circle.camoff.long{font-size:23px;font-size:7.6cqw}
+.vtile .avatar .circle.camoff.xlong{font-size:18px;font-size:6cqw}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
 /* tile ... menu: mouse hover (desktop) or tap tile (phone) reveals ⋯ */
 .tile-menu-btn{position:absolute;top:6px;right:6px;z-index:9;width:38px;height:38px;border-radius:50%;
@@ -2958,12 +2965,17 @@ function renderVideo(){
     if(v){const vd=showVideo?"":"none";
       if(v.style.display!==vd)v.style.display=vd;}
     const avatar=el.querySelector(".avatar");
-    // camera off: no blue number circle, just badge + name pill on dark tile;
-    // only truly empty seats keep the 空位 label
-    const avD=(!showVideo&&p.empty)?"flex":"none";
+    /* camera off (occupied): centre circle with the player's nickname;
+       truly empty seats keep the plain 空位 label, no circle */
+    const avD=(!showVideo&&!dead)?"flex":"none";
     if(avatar.style.display!==avD)avatar.style.display=avD;
     const avC=avatar.querySelector(".circle");
-    if(avC.textContent!=="空位")avC.textContent="空位";
+    const avTxt=p.empty?"空位":String(p.name||"");
+    if(avC.textContent!==avTxt)avC.textContent=avTxt;
+    avC.classList.toggle("camoff",!p.empty);
+    const avLen=[...avTxt].length;
+    avC.classList.toggle("long",!p.empty&&avLen>3&&avLen<=5);
+    avC.classList.toggle("xlong",!p.empty&&avLen>5);
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
     if(dead){const dn=overlay.querySelector(".dead-name");
@@ -4616,6 +4628,20 @@ function recDrawTile(c,x,y,w,h,t){
     c.fillStyle="#5b6b84";c.font="700 "+Math.round(h*0.16)+"px sans-serif";
     c.textAlign="center";c.textBaseline="middle";
     c.fillText("空 位",x+w/2,y+h/2);
+  }else if(!dead){
+    /* camera off: centre circle with the player's nickname, same as screen */
+    const cr=Math.min(w,h)*0.34,cx=x+w/2,cy=y+h/2;
+    const grad=c.createRadialGradient(cx,cy-cr*0.35,cr*0.1,cx,cy,cr);
+    grad.addColorStop(0,"#4f8ff7");grad.addColorStop(0.62,"#2563eb");grad.addColorStop(1,"#1d4ed8");
+    c.beginPath();c.arc(cx,cy,cr,0,Math.PI*2);
+    c.fillStyle=grad;c.fill();
+    c.strokeStyle="rgba(255,255,255,.75)";c.lineWidth=Math.max(2,h*0.012);c.stroke();
+    c.fillStyle="#fff";c.textAlign="center";c.textBaseline="middle";
+    let nfs=Math.round(cr*0.52);
+    c.font="900 "+nfs+"px sans-serif";
+    while(nfs>11&&c.measureText(t.name).width>cr*1.62){
+      nfs-=2;c.font="900 "+nfs+"px sans-serif";}
+    c.fillText(t.name,cx,cy+1);
   }
   if(dead){
     c.fillStyle="rgba(8,10,14,.88)";c.fillRect(x,y,w,h);
