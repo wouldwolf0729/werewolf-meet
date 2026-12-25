@@ -140,12 +140,13 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
 /* camera off (occupied seat): centre circle with the player's nickname */
 .vtile .avatar .circle.camoff{background:radial-gradient(circle at 50% 38%,#4f8ff7 0%,#2563eb 62%,#1d4ed8 100%);
   color:#fff;border:3px solid rgba(255,255,255,.75);box-shadow:0 6px 22px rgba(0,0,0,.55);
-  padding:8%;box-sizing:border-box;text-align:center;line-height:1.15;
-  font-size:30px;font-size:10cqw;white-space:nowrap;overflow:hidden}
+  padding:0 1.5cqw;box-sizing:border-box;text-align:center;line-height:1.15;
+  font-size:30px;font-size:10cqw;white-space:nowrap;overflow:hidden;
+  writing-mode:horizontal-tb;text-orientation:mixed;word-break:normal;overflow-wrap:normal}
 .vtile .avatar .circle.camoff.has-img{padding:0;background:#2563eb}
 .vtile .avatar .circle.camoff img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
-.vtile .avatar .circle.camoff.long{font-size:23px;font-size:7.6cqw}
-.vtile .avatar .circle.camoff.xlong{font-size:18px;font-size:6cqw}
+.vtile .avatar .circle.camoff.long{font-size:19px;font-size:6.4cqw}
+.vtile .avatar .circle.camoff.xlong{font-size:15px;font-size:5cqw}
 .vtile .hand-badge{position:absolute;top:2.6cqw;right:2.6cqw;z-index:4;font-size:30px;font-size:10cqw;filter:drop-shadow(0 2px 4px #000)}
 /* tile ... menu: mouse hover (desktop) or tap tile (phone) reveals ⋯ */
 .tile-menu-btn{position:absolute;top:6px;right:6px;z-index:9;width:38px;height:38px;border-radius:50%;
@@ -3047,6 +3048,12 @@ function renderVideo(){
     const avLen=[...avTxt].length;
     avC.classList.toggle("long",!p.empty&&!avSrc&&avLen>3&&avLen<=5);
     avC.classList.toggle("xlong",!p.empty&&!avSrc&&avLen>5);
+    /* nickname in the cam-off circle is one horizontal line （橫字）:
+       shrink the font by length so the whole name fits, never wraps
+       into vertical one-character-per-line text or gets clipped */
+    const avFs=(!p.empty&&!avSrc)?Math.min(10,26/Math.max(avLen,1)):0;
+    const avFsS=avFs?avFs.toFixed(2)+"cqw":"";
+    if(avC.style.fontSize!==avFsS)avC.style.fontSize=avFsS;
     const overlay=el.querySelector(".dead-overlay");
     overlay.classList.toggle("hidden",!dead);
     if(dead){const dn=overlay.querySelector(".dead-name");
