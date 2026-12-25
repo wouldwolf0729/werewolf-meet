@@ -4536,6 +4536,67 @@ function handleIdentityAck(data){
    No screen-capture permission
    is needed because we composite the tiles we already receive. */
 let recState=null; // {recorder,chunks,canvas,ctx2d,stream,audioCtx,dest,sources:Map,raf,timer,startAt,mime,ext}
+/* Warm audio mixer, kept flowing BEFORE recording starts (user
+   2026-12-25: speech in the first 1-2s after pressing record was
+   missing). Creating the AudioContext, connecting every voice and
+   starting the encoder all used to happen after the press, so the
+   encoder only really began 1-2s later and that speech was lost.
+   Now the mix is built on the first tap inside the room and kept
+   running; pressing record only attaches a recorder to the already
+   flowing track, so capture starts at the press. */
+let recWarm=null; // {audioCtx,dest,sources:Map,timer,encoderWarmed}
+function recWarmEnsure(){
+  if(recWarm){
+    if(recWarm.audioCtx.state==="suspended")
+      recWarm.audioCtx.resume().catch(()=>{});
+    return recWarm;
+  }
+  try{
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return null;
+    const audioCtx=new AC();
+    if(audioCtx.state==="suspended")audioCtx.resume().catch(()=>{});
+    const dest=audioCtx.createMediaStreamDestination();
+    /* silent signal keeps the destination producing samples even
+       with everyone muted (see startRecording history) */
+    try{
+      const silence=audioCtx.createConstantSource
+        ?audioCtx.createConstantSource():audioCtx.createOscillator();
+      const zero=audioCtx.createGain();zero.gain.value=0;
+      silence.connect(zero);zero.connect(dest);silence.start();
+    }catch(e){}
+    recWarm={audioCtx:audioCtx,dest:dest,sources:new Map(),
+      timer:setInterval(()=>{if(!recState)recSyncAudioSources();},500),
+      encoderWarmed:false};
+    recSyncAudioSources();
+    recWarmEncoder();
+    return recWarm;
+  }catch(e){return null;}
+}
+/* Warm the H.264/AAC encoder once with a throwaway 400ms recording
+   of a tiny canvas + the mix, so the real recorder does not spend
+   its first second initialising codecs. Discarded, never saved. */
+function recWarmEncoder(){
+  if(!recWarm||recWarm.encoderWarmed||recState)return;
+  recWarm.encoderWarmed=true;
+  setTimeout(()=>{
+    if(recState||!recWarm)return;
+    try{
+      const picks=recMimeCandidates();if(!picks.length)return;
+      const cv=document.createElement("canvas");cv.width=640;cv.height=360;
+      const cx=cv.getContext("2d");cx.fillStyle="#000";cx.fillRect(0,0,640,360);
+      const st=new MediaStream();
+      const vt=cv.captureStream(10).getVideoTracks()[0];
+      if(vt)st.addTrack(vt);
+      recWarm.dest.stream.getAudioTracks().forEach(t=>st.addTrack(t));
+      const r=new MediaRecorder(st,{mimeType:picks[0].mime});
+      r.ondataavailable=()=>{};
+      r.onstop=()=>{try{if(vt)vt.stop();}catch(e){}};
+      r.start();
+      setTimeout(()=>{try{if(r.state!=="inactive")r.stop();}catch(e){}},400);
+    }catch(e){}
+  },60);
+}
 /* Recording codec: Windows' built-in player (error 0xC00D3E84) and
    phones open H.264+AAC mp4, but not AV1/VP9/HEVC or opus-in-mp4.
    A bare "video/mp4" lets the browser pick any of those, so only
@@ -4827,36 +4888,50 @@ function recDrawFrame(once){
 /* keep the audio mix in sync with who is in the room and unmuted:
    a muted mic sends silence / is skipped, so it is never recorded */
 function recSyncAudioSources(){
-  if(!recState)return;
-  const want=new Map(); // key -> raw track
-  const addRaw=(key,jitsiTrack)=>{
+  const rs=recState||recWarm;
+  if(!rs)return;
+  const want=new Map(); // key -> {raw,open}
+  const addRaw=(key,jitsiTrack,open)=>{
     if(!jitsiTrack)return;
     let raw=null;
     try{raw=jitsiTrack.getTrack&&jitsiTrack.getTrack();}catch(e){}
-    if(raw&&raw.readyState!=="ended"&&raw.enabled)want.set(key,raw);
+    /* Pre-connect even muted voices (gain gate below keeps them
+       silent): connecting a voice only after they unmute used to
+       eat the first moment of speech in a recording. */
+    if(raw&&raw.readyState!=="ended")want.set(key,{raw:raw,open:!!open});
   };
-  if(!audioMuted&&auxMode!=="cam")
-    addRaw("local",localTracks.audio);
+  addRaw("local",localTracks.audio,!audioMuted&&auxMode!=="cam");
   participants.forEach(p=>{
-    if(p.isLocal||p.kind!=="camera"||p.audioMuted)return;
-    addRaw(p.id,p.audioTrack);
+    if(p.isLocal||p.kind!=="camera")return;
+    addRaw(p.id,p.audioTrack,!p.audioMuted);
   });
-  // drop gone / muted / replaced
-  [...recState.sources.entries()].forEach(([key,rec])=>{
-    const raw=want.get(key);
-    if(!raw||raw.id!==rec.rawId){
+  // drop gone / replaced
+  [...rs.sources.entries()].forEach(([key,rec])=>{
+    const w=want.get(key);
+    if(!w||w.raw.id!==rec.rawId){
       try{rec.source.disconnect();}catch(e){}
-      recState.sources.delete(key);
+      try{rec.gain.disconnect();}catch(e){}
+      rs.sources.delete(key);
     }
   });
-  want.forEach((raw,key)=>{
-    if(recState.sources.has(key))return;
-    try{
-      const source=recState.audioCtx.createMediaStreamSource(
-        new MediaStream([raw]));
-      source.connect(recState.dest); // mix only, never to speakers
-      recState.sources.set(key,{rawId:raw.id,source:source});
-    }catch(e){}
+  want.forEach((w,key)=>{
+    let rec=rs.sources.get(key);
+    if(!rec){
+      try{
+        const source=rs.audioCtx.createMediaStreamSource(
+          new MediaStream([w.raw]));
+        const gain=rs.audioCtx.createGain();
+        gain.gain.value=w.open?1:0;
+        source.connect(gain);gain.connect(rs.dest); // mix only, never speakers
+        rec={rawId:w.raw.id,source:source,gain:gain,open:w.open};
+        rs.sources.set(key,rec);
+      }catch(e){return;}
+    }
+    if(rec.open!==w.open){
+      rec.open=w.open;
+      try{rec.gain.gain.setTargetAtTime(w.open?1:0,
+        rs.audioCtx.currentTime,0.01);}catch(e){rec.gain.gain.value=w.open?1:0;}
+    }
   });
 }
 async function startRecording(){
@@ -4874,21 +4949,14 @@ async function startRecording(){
     const bigRec=(typeof phoneLike!=="function")||!phoneLike();
     canvas.width=bigRec?1920:1280;canvas.height=bigRec?1080:720;
     const ctx2d=canvas.getContext("2d");
-    const AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC)throw new Error("no audio context");
-    const audioCtx=new AC();
+    /* Reuse the warm mixer: voices are already connected and the
+       destination track already flowing, so the recorder captures
+       from the press instead of 1-2s later. Only a cold start
+       (record pressed as the very first tap) waits for resume. */
+    const warm=recWarmEnsure();
+    if(!warm)throw new Error("no audio context");
+    const audioCtx=warm.audioCtx,dest=warm.dest;
     if(audioCtx.state==="suspended")await audioCtx.resume();
-    const dest=audioCtx.createMediaStreamDestination();
-    /* Always feed the mix a silent signal: with everyone muted the
-       destination had NO input, the audio track produced no samples,
-       and the muxer could hold/drop the first seconds of video
-       (badge showed 00:04, the file was 00:00). */
-    try{
-      const silence=audioCtx.createConstantSource
-        ?audioCtx.createConstantSource():audioCtx.createOscillator();
-      const zero=audioCtx.createGain();zero.gain.value=0;
-      silence.connect(zero);zero.connect(dest);silence.start();
-    }catch(e){}
     const stream=new MediaStream();
     const canvasTrack=canvas.captureStream(30).getVideoTracks()[0];
     if(canvasTrack)stream.addTrack(canvasTrack);
@@ -4908,7 +4976,7 @@ async function startRecording(){
     const chunks=[];
     recState={recorder:recorder,chunks:chunks,canvas:canvas,ctx2d:ctx2d,
       stream:stream,canvasTrack:canvasTrack,audioCtx:audioCtx,dest:dest,
-      sources:new Map(),raf:0,timer:null,startAt:null,stopAt:null,
+      sources:warm.sources,raf:0,timer:null,startAt:null,stopAt:null,
       pendingStop:false,ext:pick.ext};
     recorder.ondataavailable=e=>{
       if(e.data&&e.data.size)chunks.push(e.data);};
@@ -4921,6 +4989,7 @@ async function startRecording(){
          canvas frame immediately so the file starts at 00:00. */
       if(!recState||recState.recorder!==recorder)return;
       recState.startAt=Date.now();
+      toast("🔴 錄影開始：錄房間畫面＋所有人開麥的聲音，再按一次停止儲存");
       recDrawFrame(true);
       try{if(canvasTrack&&canvasTrack.requestFrame)canvasTrack.requestFrame();}catch(e){}
       updateRecUI();
@@ -4938,10 +5007,10 @@ async function startRecording(){
     },100);
     recState.timer=setInterval(()=>{
       recSyncAudioSources();updateRecUI();
-    },500);
+    },200);
     updateRecUI();
     recNotify(true);
-    toast("🔴 錄影開始：錄房間畫面＋所有人開麥的聲音，再按一次停止儲存");
+    toast("錄影準備中…");
   }catch(e){
     recState=null;updateRecUI();
     toast("錄影開不起來（瀏覽器不支援或效能不足），請換 Chrome 再試");
@@ -5178,9 +5247,12 @@ async function finishRecording(){
   if(!recState)return;
   const rs=recState;recState=null;
   clearInterval(rs.timer);cancelAnimationFrame(rs.raf);
-  rs.sources.forEach(rec=>{try{rec.source.disconnect();}catch(e){}});
-  try{rs.stream.getTracks().forEach(t=>t.stop());}catch(e){}
-  try{rs.audioCtx.close();}catch(e){}
+  /* Keep the warm mixer (voices + destination track) running so the
+     NEXT recording also captures from the press; only the canvas
+     track stops. Stopping the destination audio track here would
+     kill the warm mix. */
+  try{if(rs.canvasTrack)rs.canvasTrack.stop();}catch(e){}
+  recSyncAudioSources();
   updateRecUI();
   /* duration = recorder really-starting (onstart) to stop press,
      exactly what the badge counted */
@@ -5212,6 +5284,11 @@ async function finishRecording(){
   recShowSavePrompt(file,durationMs);
 }
 $("recBtn").onclick=()=>{if(recState)stopRecording();else startRecording();};
+/* First tap anywhere in the room warms the recording mixer+encoder,
+   long before the record press, so no speech is lost at the start. */
+document.addEventListener("pointerdown",()=>{
+  if(me&&!recState)recWarmEnsure();
+},true);
 window.addEventListener("beforeunload",()=>{if(recState)recNotify(false);});
 
 /* ---------------- sync: Jitsi conference channels + PeerJS backup ----------------
