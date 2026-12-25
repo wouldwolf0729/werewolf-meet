@@ -1462,7 +1462,7 @@ function updateControlUI(){
     :ctl
     ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。藍框是目前發言者。"
     :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。藍框是目前發言者。";
-  $("seatHint").textContent+=" 標記身份：點玩家畫面「⋯」→「標記身份」，標在號碼牌右邊，只有你自己看得到。";
+  $("seatHint").textContent+=" 標記身份：主持抽籤後，點玩家畫面「⋯」→「標記身份」，選該板子身份標在號碼牌右邊，只有你自己看得到；主持還沒抽籤時不列角色。";
 }
 function setSync(kind,text){
   const d=$("syncDot");d.className=kind==="ok"?"":(kind==="off"?"off":"wait");
@@ -2748,22 +2748,20 @@ function setMyMark(seat,name,role){
   toast(role?("已標記 "+displayName(seat,name)+"："+role+"（只自己看得到）")
             :("已清除 "+displayName(seat,name)+" 的身份標記"));
 }
-/* role choices for the mark menu: the drawn board's identities
-   (duplicates folded with a count), else every board's roles */
+/* role choices for the mark menu: ONLY the drawn board's identities
+   (duplicates folded with a count). Before the host draws
+   （抽籤填入） no roles are listed at all — the menu just says to
+   wait for the draw, it never dumps every board's roles. */
 function markRoleChoices(){
   loadMyMarks(); // a newer draw clears old marks before listing roles
   const bi=state&&state.identityBoardInfo;
-  let roles=null,boardName="";
+  let roles=[],boardName="";
   if(bi&&Array.isArray(bi.roles)&&bi.roles.length){roles=bi.roles;boardName=bi.name||"";}
-  else if(typeof IDENTITY_BOARDS!=="undefined"){
-    roles=[];Object.values(IDENTITY_BOARDS).forEach(b=>
-      b.roles.forEach(r=>{if(!roles.includes(r))roles.push(r);}));
-  }else roles=[];
   const counts={};roles.forEach(r=>counts[r]=(counts[r]||0)+1);
   const seen=new Set(),out=[];
   roles.forEach(r=>{if(!seen.has(r)){seen.add(r);
     out.push({role:r,count:counts[r]});}});
-  return {boardName:boardName,choices:out};
+  return {boardName:boardName,choices:out,drawn:out.length>0};
 }
 
 /* ---- tile ⋯ menu beside the tile ---- */
@@ -2793,8 +2791,10 @@ function openTileMenu(el,showMark){
     /* 標記身份 submenu: identities from the board the host drew */
     const rc=markRoleChoices();
     const sub=document.createElement("div");sub.className="tile-menu-info";
-    sub.textContent=(rc.boardName?("板子「"+rc.boardName+"」的身份。"):"主持還沒抽籤，先列全部板子的身份。")+
-      "選一個標在他號碼牌右邊，只有你自己看得到，別人看不到。";
+    sub.textContent=rc.drawn
+      ?((rc.boardName?("板子「"+rc.boardName+"」的身份。"):"這個板子的身份。")+
+        "選一個標在他號碼牌右邊，只有你自己看得到，別人看不到。")
+      :"主持還沒抽籤填入。等主持抽籤後，這裡才會列出那個板子的身份，現在先不列角色。";
     menu.appendChild(sub);
     const grid=document.createElement("div");grid.className="tile-menu-grid";
     menu.appendChild(grid);
