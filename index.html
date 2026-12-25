@@ -82,9 +82,10 @@ label{display:block;font-size:14px;color:var(--muted);margin:12px 0 6px}
    settled 4:3 size (layoutGrid). Video cover-fills, never stretched. */
 /* talking: blue-white frame like Google Meet (user screenshot), frame only,
    no 「講話中」 label */
-/* talking (incl. self) and designated speaker: SAME blue frame.
-   Not talking / not designated: no coloured frame (transparent). */
-.vtile.speaking,.vtile.turn,.vtile.turn.speaking{border-color:#2f7bff;z-index:3;
+/* ONLY actually talking (incl. self) gets the blue frame.
+   Designated speaker who has not started talking: no frame yet
+   (user 2026-12-25). Silence / mic off: no coloured frame. */
+.vtile.speaking{border-color:#2f7bff;z-index:3;
   box-shadow:0 0 0 2px rgba(47,123,255,.9),0 0 16px 4px rgba(47,123,255,.6)}
 .vtile video{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;
   min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important;
@@ -743,7 +744,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
             <button type="button" id="dirBtn">發言方向：順向</button>
             <button type="button" id="drawBtn">🎲 隨機抽一位</button>
           </div>
-          <div class="hint">點玩家畫面的「⋯」→「發言」指定發言者：計時直接開始，除發言者外其他人麥克風會被關掉，發言者藍框。「上一位／下一位／隨機抽」也一樣，並跳過空位和已出局的玩家。</div>
+          <div class="hint">點玩家畫面的「⋯」→「發言」指定發言者：計時直接開始，除發言者外其他人麥克風會被關掉；指定了不會先亮藍框，誰真的開口講話誰才亮藍框。「上一位／下一位／隨機抽」也一樣，並跳過空位和已出局的玩家。</div>
         </div>
         <div class="hint hidden" id="timerGuestNote">計時由主持人控制，你這邊會同步顯示。</div>
       </div>
@@ -754,7 +755,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <button type="button" id="spectateToggleBtn" style="width:100%;margin-bottom:10px;padding:12px">👀 改觀戰（釋放座位）</button>
         <button type="button" id="reviveAllBtn" class="primary" style="width:100%;margin-bottom:10px;padding:12px" disabled>♻ 全部復活（淘汰畫面都拿掉）</button>
         <div id="seatGrid"></div>
-        <div class="hint" id="seatHint">藍框是目前發言者。</div>
+        <div class="hint" id="seatHint">藍框是有在講話的人，指定發言還沒開口不會先亮。</div>
       </div>
 
       <div class="panel" data-panel="control">
@@ -1527,11 +1528,11 @@ function updateControlUI(){
   if(typeof renderIdentityPanel==="function")renderIdentityPanel();
   if(typeof updateChatTargets==="function")updateChatTargets();
   $("seatHint").textContent=isSpectator()
-    ?(ctl?"你是觀戰主持：點座位格子的「⋯」可以坐下，空位直接坐，有人的座位跟他換位置（他改觀戰）；也可以按上面「坐回座位」選。藍框是目前發言者。"
-      :"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。藍框是目前發言者。")
+    ?(ctl?"你是觀戰主持：點座位格子的「⋯」可以坐下，空位直接坐，有人的座位跟他換位置（他改觀戰）；也可以按上面「坐回座位」選。藍框是有在講話的人，指定發言還沒開口不會先亮。"
+      :"你是觀戰：不占座位、不開鏡頭，按下面麥克風可以發言，也可以聊天。想坐回去按上面「坐回座位」選空位。藍框是有在講話的人，指定發言還沒開口不會先亮。")
     :ctl
-    ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。藍框是目前發言者。"
-    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。藍框是目前發言者。";
+    ?"自己換位按上面「換座位」，改觀戰按「改觀戰」；調別人、發言、出局、關麥、踢出、設共同主持、移交主持，點那個人畫面的「⋯」。藍框是有在講話的人，指定發言還沒開口不會先亮。"
+    :"按上面「換座位」：選空位移動過去，選有人座位跟他交換位置；按「改觀戰」釋放座位。藍框是有在講話的人，指定發言還沒開口不會先亮。";
   $("seatHint").textContent+=" 標記身份：主持抽籤後，點玩家畫面「⋯」→「標記身份」，選該板子身份標在號碼牌右邊，只有你自己看得到；主持還沒抽籤時不列角色。";
 }
 function setSync(kind,text){
@@ -2715,13 +2716,9 @@ function pollTalking(){
     if(trackVoice(p.id,p.audioTrack))
       talkLastVoice.set(talkKey(p.seat,p.name),now);
   });
-  // server dominant-speaker fallback (analyser may be blocked on some
-  // phones): unmuted dominant speaker counts as talking
-  if(dominantSpeakerId)participants.forEach(p=>{
-    if(p.id===dominantSpeakerId&&!p.isLocal&&p.kind==="camera"&&
-       p.seat!==null&&p.seat!==undefined&&!p.audioMuted&&!seatDead(p.seat,p.name))
-      talkLastVoice.set(talkKey(p.seat,p.name),now);
-  });
+  // No dominant-speaker fallback: the server can keep reporting the
+  // designated/unmuted person while silent, which would light the
+  // frame before they talk (user 2026-12-25). Actual voice level only.
   // drop stale / muted / out entries so the frame goes out promptly
   talkLastVoice.forEach((t,k)=>{
     if(now-t>=TALK_HOLD_MS){talkLastVoice.delete(k);return;}
@@ -2987,7 +2984,6 @@ function renderVideo(){
     const dEmpty=p.empty?"1":"";
     if(el.dataset.empty!==dEmpty)el.dataset.empty=dEmpty;
     el.classList.toggle("speaking",!dead&&!p.empty&&isTalking(p.seat,p.name));
-    el.classList.toggle("turn",!!state&&!!state.speaker&&state.speaker===p.seat&&!dead);
     
     if(el.style.order!=="0")el.style.order="0";
     const badgeEl=el.querySelector(".seat-badge");
@@ -4920,14 +4916,14 @@ function recDrawTile(c,x,y,w,h,t){
     c.fillText("✋",x+w-8,y+6);
   }
   c.restore();
-  // speaking / timer-speaker frames
-  const isSpeaker=state&&t.seat>=1&&state.speaker===t.seat;
+  // blue frame in recording only while actually talking, same as live;
+  // designated speaker silent = no frame
   const talking=t.seat!==null&&t.seat!==undefined&&t.seat>=0&&
     typeof isTalking==="function"&&isTalking(t.seat,t.name);
-  if(isSpeaker||talking){
+  if(talking){
     c.save();
     c.strokeStyle="#2f7bff";
-    c.lineWidth=isSpeaker?5:4;
+    c.lineWidth=4;
     c.strokeRect(x+2,y+2,w-4,h-4);
     c.restore();
   }
