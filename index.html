@@ -740,7 +740,7 @@ body.force-landscape #sidebar.open{transform:translateY(0);visibility:visible;bo
         <h3>🎛 房間控制</h3>
         <div id="identityWrap" class="hidden" style="border:2px solid var(--accent);border-radius:14px;padding:12px;margin:10px 0;background:rgba(255,193,7,.08)">
           <label style="font-size:19px;font-weight:900">🃏 身份區（只有主持位看得到）</label>
-          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。抽籤後玩家和觀戰點玩家「⋯」→「標記身份」，可以選這個板子的身份標在號碼牌右邊（每個人自己的筆記，只自己看得到）。下一場再按抽籤填入，舊的身份標記會自動移除，標記選單換成新板子的身份。</div>
+          <div class="hint" style="margin-top:0">選板子按「🎲 抽籤填入」隨機分身份，或自己輸入每位玩家的身份。再按數字按鈕（1～10／12）私訊該玩家領身份（自己按關閉）；或按「同時領身份」全部一起領、「剩餘的人領身份」只給還沒領的人（看2.5秒自動關閉）。領身份不限次數，可重複按。身份只私訊給本人（跳出身份卡＋私訊到聊天室），不會出現在共同聊天室，其他人看不到。抽籤後玩家和觀戰點玩家「⋯」→「標記身份」，可以選這個板子的身份標在號碼牌右邊（每個人自己的筆記，只自己看得到）。下一場再按抽籤填入，舊的身份標記會自動移除，標記選單換成新板子的身份。</div>
           <label for="identityBoardSel">選板子（10人）</label>
           <select id="identityBoardSel">
             <option value="">自行輸入（不選板子）</option>
@@ -4398,7 +4398,7 @@ function publishIdentityBoard(info){
 }
 let identityCurrent=null,identityTimer=null,identityLastKey="",identityLastAt=0;
 function showIdentityCard(seat,identity,autoClose){
-  /* Simultaneous / remaining reveal auto-closes after 2 seconds;
+  /* Simultaneous / remaining reveal auto-closes after 2.5 seconds;
      single-number reveal stays until the player presses 關閉.
      No count limit: revealing again always shows the card again
      (duplicate deliveries of one send are deduped by sync id). */
@@ -4415,8 +4415,8 @@ function showIdentityCard(seat,identity,autoClose){
     $("identityPromptCard").textContent=cur.identity;
     $("identityPrompt").classList.remove("hidden");
     const sub=$("identityPromptSub");
-    if(sub)sub.textContent=cur.autoClose?"只有你看得到，2秒後自動關閉":"只有你看得到，看完按關閉";
-    if(cur.autoClose)identityTimer=setTimeout(next,2000);
+    if(sub)sub.textContent=cur.autoClose?"只有你看得到，2.5秒後自動關閉":"只有你看得到，看完按關閉";
+    if(cur.autoClose)identityTimer=setTimeout(next,2500);
   };
   $("identityPromptClose").onclick=next;
   next();
