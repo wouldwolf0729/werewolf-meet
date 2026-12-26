@@ -4427,7 +4427,20 @@ const IDENTITY_BOARDS={
   xunxiang:{name:"10人尋香識命",players:10,roles:["尋香魅影","黑狼王","狼人","覺醒預言家","女巫","獵人","守衛","平民","平民","平民"]},
   heishi:{name:"10人黑市商人",players:10,roles:["黑狼王","狼兄","狼弟","預言家","女巫","獵人","黑市商人","平民","平民","平民"]},
   xuemo:{name:"10人血月獵魔人",players:10,roles:["血月使者","黑狼王","狼人","預言家","女巫","白癡","獵魔人","平民","平民","平民"]},
-  hunxue:{name:"10人混血兒烏鴉",players:10,roles:["狼人","狼人","狼人","預言家","女巫","白癡","烏鴉","平民","平民","平民"]}
+  hunxue:{name:"10人混血兒烏鴉",players:10,roles:["狼人","狼人","狼人","預言家","女巫","白癡","烏鴉","平民","平民","平民"]},
+  mengyan:{name:"10人夢魘攝夢人",players:10,roles:["夢魘","黑狼王","狼人","預言家","女巫","獵人","攝夢人","平民","平民","平民"]},
+  /* 盜賊黑狼王：12張抽10張發，必有盜賊，埋的2張不能都是狼 */
+  daozai:{name:"10人盜賊黑狼王",players:10,draw:10,must:["盜賊"],
+    wolfRoles:["黑狼王","狼人"],buriedNotBothWolves:true,
+    roles:["黑狼王","狼人","狼人","預言家","女巫","獵人","白癡","平民","平民","平民","平民","盜賊"]},
+  shixiang:{name:"10人石像鬼守墓人",players:10,roles:["石像鬼","灰狼王","狼人","預言家","女巫","獵人","守墓人","平民","平民","平民"]},
+  huilang:{name:"10人灰狼王魔術師",players:10,roles:["灰狼王","狼人","狼人","預言家","女巫","獵人","魔術師","平民","平民","平民"]},
+  eling:{name:"10人惡靈守衛",players:10,roles:["惡靈騎士","黑狼王","狼人","預言家","女巫","獵人","守衛","平民","平民","平民"]},
+  jixie:{name:"10人機械狼通靈師",players:10,roles:["機械狼","黑狼王","狼人","通靈師","女巫","獵人","守衛","平民","平民","平民"]},
+  aishen:{name:"10人愛神",players:10,roles:["狼美人","狼人","狼人","預言家","女巫","守衛","愛神","平民","平民","平民"]},
+  lieri:{name:"10人獵日逐光",players:10,roles:["蝕日侍女","狼人","狼人","預言家","女巫","烏鴉","流光伯爵","平民","平民","平民"]},
+  shibo:{name:"10人時波之亂",players:10,roles:["寂夜導師","黑狼王","狼人","預言家","女巫","守衛","白晝學者","平民","平民","平民"]},
+  yongxu:{name:"10人永序之輪",players:10,roles:["蝕時狼妃","黑狼王","狼人","預言家","女巫","獵人","定序王子","平民","平民","平民"]}
   /* 12人板子之後加在這裡（players:12），下拉會自動出現在12人房上面一區 */
 };
 /* Board dropdown sections by room size (user 2026-12-25):
@@ -4471,7 +4484,7 @@ function updateIdentityDrawBtn(){
   const btn=$("identityDrawBtn"),sel=$("identityBoardSel");
   if(!btn||!sel)return;
   const b=IDENTITY_BOARDS[sel.value];
-  const n=b?b.roles.length:10;
+  const n=b?(b.draw||b.roles.length):10;
   btn.textContent="🎲 抽籤填入（隨機分到1～"+n+"號）";
 }
 let identityQueue=[],identityShowing=false,identityRowsSig="";
@@ -4605,13 +4618,25 @@ $("identityDrawBtn").onclick=()=>{
   loadIdentityStore();
   const board=IDENTITY_BOARDS[$("identityBoardSel").value];
   if(!board){toast("請先在上面下拉選一個板子，再按抽籤填入");return;}
-  if(board.roles.length>state.mode){toast("這個板子是"+board.roles.length+"人的，這間是"+state.mode+"人房，不能用");return;}
+  const drawN=board.draw||board.roles.length;
+  if(drawN>state.mode){toast("這個板子是"+drawN+"人的，這間是"+state.mode+"人房，不能用");return;}
   identityBoard=$("identityBoardSel").value;
-  const roles=board.roles.slice();
-  for(let i=roles.length-1;i>0;i--){ // Fisher-Yates shuffle
-    const j=Math.floor(Math.random()*(i+1));
-    const t=roles[i];roles[i]=roles[j];roles[j]=t;
+  /* pool boards (盜賊黑狼王 12抽10): deal drawN of the pool, must-include
+     roles always dealt, buried cards never both wolves. Retry shuffle. */
+  let roles=null,buried=[];
+  for(let attempt=0;attempt<500&&!roles;attempt++){
+    const pool=board.roles.slice();
+    for(let i=pool.length-1;i>0;i--){ // Fisher-Yates shuffle
+      const j=Math.floor(Math.random()*(i+1));
+      const t=pool[i];pool[i]=pool[j];pool[j]=t;
+    }
+    const dealt=pool.slice(0,drawN),rest=pool.slice(drawN);
+    if(board.must&&!board.must.every(m=>dealt.includes(m)))continue;
+    if(board.buriedNotBothWolves&&rest.length>=2&&
+       rest.every(r=>(board.wolfRoles||[]).includes(r)))continue;
+    roles=dealt;buried=rest;
   }
+  if(!roles){toast("抽籤失敗，請再按一次抽籤填入");return;}
   identityCards={};identitySent={};identityAcked={};
   roles.forEach((role,i)=>{identityCards[i+1]=role;});
   identityRowsSig="";saveIdentityStore();renderIdentityPanel();
@@ -4621,6 +4646,8 @@ $("identityDrawBtn").onclick=()=>{
     drawId:Date.now()+"-"+Math.random().toString(36).slice(2,8)},true);
   toast("🎲 "+board.name+" 已抽籤填入1～"+roles.length+"號"+
     (state.mode>roles.length?"（"+(roles.length+1)+"～"+state.mode+"號已清空，請自己補身份）":"")+
+    /* buried cards shown only on this host-seat device, never synced */
+    (buried.length?"；埋牌（只有主持位看得到）："+buried.join("、"):"")+
     "，再按同時領身份");
 };
 $("identityAllBtn").onclick=()=>revealIdentities(false);
